@@ -1,1 +1,7 @@
 ./README.md
+.venv/
+.vscode/
+.env
+venv/
+__pycache__/
+*.pyc
