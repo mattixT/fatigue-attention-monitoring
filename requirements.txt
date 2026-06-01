@@ -1,0 +1,30 @@
+# =============================================================================
+# requirements.txt — Dipendenze del Progetto
+# =============================================================================
+# Installa tutte le dipendenze con:
+#   pip install -r requirements.txt
+#
+# Le versioni minime indicate garantiscono compatibilità con macOS (Apple Silicon)
+# e Windows x86-64, che sono i due ambienti target del progetto.
+# =============================================================================
+
+# OpenCV: libreria principale per l'acquisizione video dalla webcam,
+# la manipolazione dei frame e la visualizzazione a schermo.
+# La variante "opencv-python" include i binding Python precompilati.
+opencv-python>=4.8.0
+
+# MediaPipe: framework di Google per l'inferenza di modelli ML su stream video.
+# Useremo il modulo "Face Mesh" per estrarre 468 landmark facciali 3D in tempo reale.
+mediapipe>=0.10.0
+
+# NumPy: libreria fondamentale per il calcolo numerico vettorializzato.
+# Usata per calcolare le distanze euclidee nelle formule EAR e MAR (Modulo B).
+numpy>=1.24.0
+
+# Scikit-Learn: libreria per il Machine Learning (Approccio 2 del progetto).
+# Useremo Random Forest o SVM per la classificazione delle sequenze temporali.
+scikit-learn>=1.3.0
+
+# Matplotlib: libreria per la generazione dei grafici di accuratezza e
+# dei plot sperimentali richiesti nella relazione finale (Modulo D).
+matplotlib>=3.7.0
