@@ -1,13 +1,15 @@
 # =============================================================================
-# main.py — Modulo A: Acquisizione e Pre-processing del Video
+# main.py — Pipeline Principale: Modulo A + Modulo B
 # =============================================================================
 # Questo è il punto di ingresso dell'intero sistema di monitoraggio.
-# Responsabilità di questo modulo:
-#   1. Inizializzare la connessione con la webcam tramite OpenCV.
-#   2. Leggere i frame in un loop continuo (pipeline di acquisizione).
-#   3. Pre-processare ogni frame (conversione colore, ridimensionamento)
-#      per renderlo compatibile con MediaPipe Face Mesh (Modulo B).
-#   4. Gestire in modo sicuro la chiusura delle risorse (webcam, finestre).
+# Responsabilità attualmente implementate:
+#   [A] 1. Inizializzare la webcam e leggere i frame in un loop continuo.
+#   [A] 2. Pre-processare ogni frame (ridimensionamento, BGR→RGB).
+#   [B] 3. Rilevare i landmark facciali con MediaPipe Face Mesh.
+#   [B] 4. Calcolare EAR (Eye Aspect Ratio) e MAR (Mouth Aspect Ratio).
+#   [B] 5. Annotare il frame con i contorni e i valori metrici.
+#   [ ] 6. [Placeholder] Logica temporale con buffer deque (Modulo C).
+#   [ ] 7. [Placeholder] Logging CSV (Modulo D).
 #
 # Compatibilità: macOS e Windows (nessuna dipendenza OS-specifica in uso qui).
 # =============================================================================
@@ -16,9 +18,11 @@ import sys
 import cv2
 import numpy as np
 
-# Importiamo le costanti di configurazione dal modulo centralizzato.
-# In questo modo, per cambiare la risoluzione basta modificare config.py.
+# Importiamo la configurazione centralizzata (soglie, risoluzione, ecc.).
 import config
+
+# Importiamo il Modulo B: FaceDetector, funzioni EAR/MAR e visualizzazione.
+import detector
 
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
@@ -159,20 +163,23 @@ def main() -> None:
     Loop principale del sistema di monitoraggio della fatica.
 
     Coordina l'intera pipeline:
-      1. Inizializzazione della webcam (Modulo A).
-      2. Pre-processing di ogni frame (Modulo A).
-      3. [Placeholder] Estrazione dei landmark (Modulo B).
-      4. [Placeholder] Analisi temporale e allarmi (Modulo C).
-      5. [Placeholder] Logging dei dati (Modulo D).
+      1. [A] Inizializzazione della webcam.
+      2. [B] Inizializzazione di MediaPipe Face Mesh.
+      3. [A] Pre-processing di ogni frame (resize, BGR→RGB).
+      4. [B] Rilevamento landmark facciali (Face Mesh).
+      5. [B] Calcolo EAR medio e MAR.
+      6. [B] Annotazione diagnostica del frame.
+      7. [Placeholder] Logica temporale buffer deque (Modulo C).
+      8. [Placeholder] Logging CSV (Modulo D).
 
     Il loop termina alla pressione del tasto 'q' oppure in caso di errore
     di lettura della webcam. Il blocco try/finally garantisce che le risorse
-    vengano sempre rilasciate correttamente.
+    vengano sempre rilasciate correttamente, incluso MediaPipe Face Mesh.
 
     Returns:
         None
     """
-    # --- FASE 1: Inizializzazione (Modulo A) ---
+    # --- FASE 1: Inizializzazione Webcam (Modulo A) ---
     # Apriamo la webcam con i parametri definiti in config.py.
     cap = initialize_camera(
         camera_index=config.CAMERA_INDEX,
@@ -181,10 +188,23 @@ def main() -> None:
         fps=config.FRAME_RATE_TARGET
     )
 
+    # --- FASE 2: Inizializzazione MediaPipe Face Mesh (Modulo B) ---
+    # Creiamo un'istanza di FaceDetector con i parametri di default.
+    # static_image_mode=False attiva il tracker Kalman tra frame consecutivi
+    # (modalità video), che è più efficiente rispetto al rilevamento indipendente
+    # per ogni frame (modalità immagine statica).
+    face_detector = detector.FaceDetector(
+        num_faces=1,
+        min_detection_confidence=0.5,
+        min_tracking_confidence=0.5,
+        output_face_blendshapes=False,
+    )
+
     print("[INFO] Sistema avviato. Premi 'q' per uscire.")
 
     # Usiamo try/finally per garantire il rilascio delle risorse anche in
     # caso di eccezione non gestita (es. errore di runtime, Ctrl+C).
+    # Il finally chiude ENTRAMBE le risorse: webcam E MediaPipe Face Mesh.
     try:
         # --- FASE 2: Loop di acquisizione continua ---
         while True:
@@ -206,18 +226,125 @@ def main() -> None:
             frame_bgr, frame_rgb = preprocess_frame(frame)
 
             # ----------------------------------------------------------------
-            # [PLACEHOLDER - MODULO B]
-            # Qui verrà inserita la chiamata al detector di MediaPipe Face Mesh
-            # per estrarre i landmark facciali dal frame_rgb.
-            # Esempio futuro:
-            #   results = face_mesh.process(frame_rgb)
-            #   landmarks = extract_landmarks(results)
+            # MODULO B — Rilevamento Landmark e Calcolo Metriche
             # ----------------------------------------------------------------
 
+            # Passiamo il frame_rgb al Face Mesh per l'inferenza.
+            # process_frame restituisce i Results di MediaPipe oppure None
+            # se nel frame non è stato rilevato alcun viso.
+            results = face_detector.process_frame(frame_rgb)
+
+            if results is not None:
+                # Nella Tasks API il risultato è FaceLandmarkerResult.
+                # Passiamo direttamente `results` alle funzioni del detector,
+                # che internamente accedono a results.face_landmarks[face_index].
+
+                # --- Estrazione Coordinate Pixel ---
+                # Convertiamo le coordinate normalizzate [0.0, 1.0] di MediaPipe
+                # in coordinate pixel assolute, necessarie per np.linalg.norm.
+                right_eye_coords = face_detector.extract_eye_coords(
+                    results,
+                    detector.RIGHT_EYE_LANDMARKS,
+                    config.FRAME_WIDTH,
+                    config.FRAME_HEIGHT,
+                )
+                left_eye_coords = face_detector.extract_eye_coords(
+                    results,
+                    detector.LEFT_EYE_LANDMARKS,
+                    config.FRAME_WIDTH,
+                    config.FRAME_HEIGHT,
+                )
+                mouth_coords = face_detector.extract_mouth_coords(
+                    results,
+                    detector.MOUTH_LANDMARKS,
+                    config.FRAME_WIDTH,
+                    config.FRAME_HEIGHT,
+                )
+
+                # --- Calcolo EAR e MAR ---
+                # Calcoliamo l'EAR per ogni occhio separatamente, poi la media.
+                # La media riduce i falsi positivi da asimmetrie fisiologiche.
+                ear_right = detector.compute_ear(right_eye_coords)
+                ear_left  = detector.compute_ear(left_eye_coords)
+                ear       = detector.compute_avg_ear(ear_right, ear_left)
+
+                # Calcoliamo il MAR per rilevare l'apertura della bocca.
+                mar = detector.compute_mar(mouth_coords)
+
+                # --- HEAD POSE ESTIMATION (Roll / Pitch / Yaw) ---
+                # Estraiamo i 6 landmark per la stima della posa della testa.
+                pose_2d_points = face_detector.extract_landmark_coords(
+                    results,
+                    detector.HEAD_POSE_LANDMARK_IDS,
+                    config.FRAME_WIDTH,
+                    config.FRAME_HEIGHT,
+                )
+                # cv2.solvePnP restituisce gli angoli di Eulero in gradi.
+                roll, pitch, yaw, rot_vec, trans_vec, cam_matrix = \
+                    detector.compute_head_pose(
+                        pose_2d_points, config.FRAME_WIDTH, config.FRAME_HEIGHT
+                    )
+
+                # --- GAZE DIRECTION (Direzione dello Sguardo) ---
+                # Calcoliamo la posizione dell'iride rispetto alle palpebre.
+                # Richiede i landmark iris (468-477) del modello face_landmarker.task.
+                _, _, gaze_vert_avg = detector.compute_gaze(
+                    results, config.FRAME_HEIGHT
+                )
+
+                # --- Annotazione Visiva del Frame (debug diagnostico) ---
+                # Contorni occhi con colore adattivo (verde=aperto, rosso=chiuso).
+                detector.draw_eye_contours(
+                    frame_bgr, results,
+                    config.FRAME_WIDTH, config.FRAME_HEIGHT, ear
+                )
+                # Contorno bocca con colore adattivo.
+                detector.draw_mouth_contour(
+                    frame_bgr, results,
+                    config.FRAME_WIDTH, config.FRAME_HEIGHT, mar
+                )
+                # Overlay EAR / MAR in alto a sinistra.
+                detector.draw_metrics_overlay(frame_bgr, ear, mar)
+
+                # Overlay Roll / Pitch / Yaw in alto a destra.
+                detector.draw_head_pose_overlay(frame_bgr, roll, pitch, yaw)
+
+                # Overlay direzione sguardo sotto EAR/MAR.
+                detector.draw_gaze_overlay(frame_bgr, gaze_vert_avg)
+
+                # Assi 3D sul naso (coordinata 2D del naso = pose_2d_points[0]).
+                # Visualizzazione intuitiva dell'orientamento stimato della testa.
+                if rot_vec is not None:
+                    detector.draw_pose_axes(
+                        frame_bgr, rot_vec, trans_vec, cam_matrix, pose_2d_points[0]
+                    )
+
+            else:
+                # Nessun viso rilevato: mostriamo un avviso visivo sul frame.
+                # In assenza di landmark, tutte le metriche sono indefinite.
+                ear, mar = 0.0, 0.0
+                roll, pitch, yaw = 0.0, 0.0, 0.0
+                gaze_vert_avg = 0.5
+                detector.draw_no_face_warning(frame_bgr)
+
             # ----------------------------------------------------------------
-            # [PLACEHOLDER - MODULO B/C]
-            # Qui verranno calcolati EAR e MAR e applicata la logica temporale
-            # con il buffer deque per rilevare colpi di sonno e sbadigli.
+            # [PLACEHOLDER - MODULO C]
+            # Qui verrà inserita la logica temporale con buffer deque.
+            # Segnali disponibili per il Modulo C:
+            #   ear            → chiusura occhi (EAR medio)
+            #   mar            → apertura bocca (MAR)
+            #   roll           → inclinazione laterale testa
+            #   pitch          → abbassamento testa (valori negativi = sonno)
+            #   yaw            → rotazione orizzontale (distrazione)
+            #   gaze_vert_avg  → direzione sguardo verticale (giù = telefono)
+            #
+            # Esempio logica futura:
+            #   ear_buffer.append(ear)
+            #   if mean(ear_buffer) < EAR_THRESHOLD → ALLERTA colpo di sonno
+            #   if mar_counter > MAR_CONSEC_FRAMES  → ALLERTA sbadiglio
+            #   if abs(roll) > ROLL_THRESHOLD       → ALLERTA testa inclinata
+            #   if pitch < PITCH_THRESHOLD          → ALLERTA testa abbassata
+            #   if gaze_vert_avg > GAZE_DOWN_THRESHOLD → ALLERTA sguardo basso
             # ----------------------------------------------------------------
 
             # ----------------------------------------------------------------
@@ -228,7 +355,8 @@ def main() -> None:
 
             # Mostriamo il frame (per ora non annotato) in una finestra GUI.
             # Il titolo della finestra è descrittivo per chiarezza.
-            cv2.imshow("Driver Fatigue Monitor — Modulo A (Pre-processing)", frame_bgr)
+            # Aggiorniamo il titolo della finestra per riflettere i moduli attivi.
+            cv2.imshow("Driver Fatigue Monitor — Mod. A+B (EAR/MAR | Head Pose | Gaze)", frame_bgr)
 
             # Attendiamo 1 ms per un eventuale input da tastiera.
             # Se l'utente preme 'q', usciamo dal loop in modo pulito.
@@ -238,9 +366,14 @@ def main() -> None:
                 break
 
     finally:
-        # --- FASE 4: Pulizia risorse ---
-        # Il blocco finally viene eseguito SEMPRE, sia in caso di uscita
-        # normale che in caso di eccezione, garantendo la pulizia delle risorse.
+        # --- FASE 4: Pulizia Risorse ---
+        # Il blocco finally viene eseguito SEMPRE (uscita normale o eccezione).
+        # Ordine di rilascio: prima MediaPipe (GPU/CPU), poi la webcam (hardware).
+
+        # Rilasciamo le risorse di MediaPipe Face Mesh.
+        face_detector.close()
+
+        # Rilasciamo la webcam e chiudiamo le finestre OpenCV.
         release_resources(cap)
 
 

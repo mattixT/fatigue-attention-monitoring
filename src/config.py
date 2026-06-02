@@ -31,6 +31,14 @@ FRAME_RATE_TARGET: int = 30
 
 # --- MODULO B: Soglie Geometriche per il Rilevamento ---
 
+# Path al file del modello FaceLandmarker di MediaPipe Tasks API (≥ 0.10.x).
+# Il file .task viene scaricato una volta nella cartella models/ con:
+#   curl -L -o models/face_landmarker.task \
+#     https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+# Usiamo pathlib.Path per garantire la compatibilità macOS/Windows.
+from pathlib import Path
+MODEL_PATH: Path = Path(__file__).parent.parent / "models" / "face_landmarker.task"
+
 # Soglia dell'Eye Aspect Ratio (EAR). Se il valore EAR scende sotto questa
 # soglia, l'occhio è considerato "chiuso". Il valore 0.25 è un riferimento
 # dalla letteratura scientifica (Soukupová & Čech, 2016). Da calibrare
@@ -40,6 +48,33 @@ EAR_THRESHOLD: float = 0.25
 # Soglia del Mouth Aspect Ratio (MAR). Se il valore MAR supera questa soglia,
 # la bocca è considerata "aperta" (possibile sbadiglio). Valore empirico.
 MAR_THRESHOLD: float = 0.65
+
+# --- MODULO B: Soglie Head Pose Estimation ---
+# L'orientazione della testa è descritta da tre angoli di Eulero (in gradi)
+# calcolati tramite cv2.solvePnP con 6 landmark facciali e un modello 3D canonico.
+
+# Soglia ROLL: inclinazione laterale della testa (asse Z).
+# |roll| > soglia → testa inclinata di lato (tipico dell'addormentamento progressivo).
+# Es: testa che "cade" sulla spalla → roll ≈ ±30-45°.
+ROLL_THRESHOLD: float = 20.0
+
+# Soglia PITCH: inclinazione verticale (asse X). Valori negativi = testa abbassata.
+# pitch < soglia → testa inclinata in avanti verso il petto (colpo di sonno avanzato).
+# Valori tipici: sguardo dritto ≈ 0°, testa abbassata ≈ -15° a -30°.
+PITCH_THRESHOLD: float = -12.0
+
+# Soglia YAW: rotazione orizzontale (asse Y). Valori assoluti = distrazione laterale.
+# |yaw| > soglia → guidatore guarda di lato (specchietti, passeggeri, telefono laterale).
+YAW_THRESHOLD: float = 25.0
+
+# --- MODULO B: Soglie Gaze Direction (Direzione dello Sguardo) ---
+# Il gaze ratio verticale misura la posizione relativa dell'iride rispetto
+# al bordo superiore e inferiore della palpebra: 0.0 = sguardo verso l'alto,
+# 0.5 = sguardo dritto (neutro), 1.0 = sguardo verso il basso.
+
+# Soglia verticale: se gaze_vert_avg > soglia → sguardo diretto verso il basso.
+# Correlato con la lettura del telefono sul grembo o sul cruscotto.
+GAZE_DOWN_THRESHOLD: float = 0.68
 
 
 # --- MODULO C: Parametri della Finestra Temporale ---
