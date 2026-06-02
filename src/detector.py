@@ -67,6 +67,28 @@ class FaceMeshDetector:
     # Lista delle coppie verticali interne della bocca per facilitare il disegno
     MOUTH_VERT_INDICES = [(13, 14), (81, 178), (311, 402)]
 
+    # --- Configurazione per Posa della Testa e Sguardo ---
+    HEAD_POSE_LANDMARKS = [1, 152, 33, 263, 61, 291]
+    
+    # Modello 3D generico del volto in millimetri
+    # Convenzione OpenCV: X verso destra, Y verso il basso, Z in avanti
+    FACE_3D_MODEL_POINTS = np.array([
+        (0.0, 0.0, 0.0),             # Nose tip (1) - Origine
+        (0.0, 330.0, 65.0),          # Chin (152) - Y Positivo, Z Positivo (più lontano del naso)
+        (-225.0, -170.0, 135.0),     # Left eye left corner (33) - X Negativo (per cam specchiata)
+        (225.0, -170.0, 135.0),      # Right eye right corner (263)
+        (-150.0, 150.0, 125.0),      # Left Mouth corner (61)
+        (150.0, 150.0, 125.0)        # Right mouth corner (291)
+    ], dtype=np.float64)
+
+    # Indici per Gaze
+    LEFT_IRIS = 473
+    RIGHT_IRIS = 468
+    LEFT_EYE_TOP_BOT = (386, 374)
+    RIGHT_EYE_TOP_BOT = (159, 145)
+    LEFT_EYE_LEFT_RIGHT = (33, 133)
+    RIGHT_EYE_LEFT_RIGHT = (362, 263)
+
     def __init__(
         self,
         static_image_mode: bool = False,
@@ -274,6 +296,71 @@ class FaceMeshDetector:
         mar = d_v_mean / (d_h + 1e-6)
 
         return mar
+
+    def compute_head_pose(self, landmarks: List[np.ndarray], width: int, height: int) -> Tuple[float, float, float]:
+        """
+        Calcola l'orientamento della testa (Roll, Pitch, Yaw) in gradi.
+        Utilizza solvePnP con un modello 3D generico.
+        """
+        image_points = np.array([landmarks[idx][:2] for idx in self.HEAD_POSE_LANDMARKS], dtype=np.float64)
+
+        focal_length = width
+        cam_matrix = np.array([
+            [focal_length, 0, width / 2],
+            [0, focal_length, height / 2],
+            [0, 0, 1]
+        ], dtype=np.float64)
+        dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+
+        success, rot_vec, trans_vec = cv2.solvePnP(
+            self.FACE_3D_MODEL_POINTS, image_points, cam_matrix, dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE
+        )
+
+        if not success:
+            return 0.0, 0.0, 0.0
+
+        rmat, _ = cv2.Rodrigues(rot_vec)
+        angles, _, _, _, _, _ = cv2.RQDecomp3x3(rmat)
+
+        pitch, yaw, roll = angles[0], angles[1], angles[2]
+        
+        return roll, pitch, yaw
+
+    def compute_gaze(self, landmarks: List[np.ndarray]) -> Tuple[float, float]:
+        """
+        Calcola la direzione dello sguardo.
+        Restituisce (gaze_vert_avg, gaze_horiz_avg):
+        - Vert: 0.0 (alto) a 1.0 (basso)
+        - Horiz: 0.0 (sinistra) a 1.0 (destra)
+        """
+        if len(landmarks) <= self.LEFT_IRIS or len(landmarks) <= self.RIGHT_IRIS:
+            return 0.5, 0.5 # Default dritto se mancano iris
+
+        # Calcolo per occhio sinistro
+        l_iris_y = landmarks[self.LEFT_IRIS][1]
+        l_top_y = landmarks[self.LEFT_EYE_TOP_BOT[0]][1]
+        l_bot_y = landmarks[self.LEFT_EYE_TOP_BOT[1]][1]
+        l_gaze_v = (l_iris_y - l_top_y) / (l_bot_y - l_top_y + 1e-6)
+
+        l_iris_x = landmarks[self.LEFT_IRIS][0]
+        l_left_x = landmarks[self.LEFT_EYE_LEFT_RIGHT[0]][0]
+        l_right_x = landmarks[self.LEFT_EYE_LEFT_RIGHT[1]][0]
+        l_gaze_h = (l_iris_x - l_left_x) / (l_right_x - l_left_x + 1e-6)
+
+        # Calcolo per occhio destro
+        r_iris_y = landmarks[self.RIGHT_IRIS][1]
+        r_top_y = landmarks[self.RIGHT_EYE_TOP_BOT[0]][1]
+        r_bot_y = landmarks[self.RIGHT_EYE_TOP_BOT[1]][1]
+        r_gaze_v = (r_iris_y - r_top_y) / (r_bot_y - r_top_y + 1e-6)
+
+        r_iris_x = landmarks[self.RIGHT_IRIS][0]
+        r_left_x = landmarks[self.RIGHT_EYE_LEFT_RIGHT[0]][0]
+        r_right_x = landmarks[self.RIGHT_EYE_LEFT_RIGHT[1]][0]
+        r_gaze_h = (r_iris_x - r_left_x) / (r_right_x - r_left_x + 1e-6)
+
+        gaze_vert_avg = (l_gaze_v + r_gaze_v) / 2.0
+        gaze_horiz_avg = (l_gaze_h + r_gaze_h) / 2.0
+        return float(np.clip(gaze_vert_avg, 0.0, 1.0)), float(np.clip(gaze_horiz_avg, 0.0, 1.0))
 
     def close(self) -> None:
         """

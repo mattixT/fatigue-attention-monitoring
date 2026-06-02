@@ -54,18 +54,16 @@ MAR_THRESHOLD: float = 0.65
 # calcolati tramite cv2.solvePnP con 6 landmark facciali e un modello 3D canonico.
 
 # Soglia ROLL: inclinazione laterale della testa (asse Z).
-# |roll| > soglia → testa inclinata di lato (tipico dell'addormentamento progressivo).
-# Es: testa che "cade" sulla spalla → roll ≈ ±30-45°.
-ROLL_THRESHOLD: float = 20.0
+# Aumentata a 30.0 per tollerare posture di guida asimmetriche/storte.
+ROLL_THRESHOLD: float = 30.0
 
 # Soglia PITCH: inclinazione verticale (asse X). Valori negativi = testa abbassata.
-# pitch < soglia → testa inclinata in avanti verso il petto (colpo di sonno avanzato).
-# Valori tipici: sguardo dritto ≈ 0°, testa abbassata ≈ -15° a -30°.
-PITCH_THRESHOLD: float = -12.0
+# Aumentata la tolleranza a -20.0° (prima era -12.0°) per permettere piccoli sguardi al tachimetro.
+PITCH_THRESHOLD: float = -20.0
 
 # Soglia YAW: rotazione orizzontale (asse Y). Valori assoluti = distrazione laterale.
-# |yaw| > soglia → guidatore guarda di lato (specchietti, passeggeri, telefono laterale).
-YAW_THRESHOLD: float = 25.0
+# Aumentata a 35.0° (prima era 25.0°) per permettere controlli agli specchietti più ampi.
+YAW_THRESHOLD: float = 35.0
 
 # --- MODULO B: Soglie Gaze Direction (Direzione dello Sguardo) ---
 # Il gaze ratio verticale misura la posizione relativa dell'iride rispetto
@@ -88,6 +86,11 @@ EAR_CONSEC_FRAMES: int = 15
 # Numero di frame consecutivi con MAR alto per confermare uno sbadiglio.
 # Uno sbadiglio dura tipicamente 2-6 secondi: usiamo una soglia conservativa.
 MAR_CONSEC_FRAMES: int = 20
+
+# Numero di frame consecutivi in cui testa e/o sguardo indicano distrazione.
+# Impostato alto (es. 45 frame = 1.5s a 30 FPS) per tollerare brevi occhiate 
+# agli specchietti o al tachimetro senza generare falsi positivi.
+DISTRACTION_CONSEC_FRAMES: int = 45
 
 
 # --- MODULO D: Logging e Output ---

@@ -170,10 +170,12 @@ def main() -> None:
     # Fondamentale per la logica anti-falso-positivo richiesta dal professore.
     ear_consec_counter = 0
     mar_consec_counter = 0
+    distraction_consec_counter = 0
 
-    # Stato attivo dell'allarme per Fatica (Occhi Chiusi) e Sbadiglio
+    # Stato attivo dell'allarme per Fatica (Occhi Chiusi), Sbadiglio e Distrazione
     fatigue_alarm_active = False
     yawn_alarm_active = False
+    distraction_alarm_active = False
 
     # Variabili per il calcolo del FPS effettivo a schermo
     prev_time = 0
@@ -212,6 +214,10 @@ def main() -> None:
                 
                 # 2. Calcoliamo MAR per valutare l'apertura delle labbra
                 mar_val = detector.calculate_mar(landmarks)
+
+                # 3. Calcoliamo posa della testa e direzione dello sguardo
+                roll, pitch, yaw = detector.compute_head_pose(landmarks, config.FRAME_WIDTH, config.FRAME_HEIGHT)
+                gaze_vert_avg, gaze_horiz_avg = detector.compute_gaze(landmarks)
 
                 # 3. LOGICA TEMPORALE PER COLPO DI SONNO (FATICA)
                 # Controlliamo se l'EAR medio è sceso sotto la soglia critica
@@ -253,6 +259,41 @@ def main() -> None:
                     mar_consec_counter = 0
                     yawn_alarm_active = False
 
+                # 5. LOGICA TEMPORALE PER LA DISTRAZIONE (Posa + Sguardo)
+                # Controlliamo se testa è ruotata, inclinata, abbassata, o lo sguardo è al telefono
+                is_head_distracted = (
+                    abs(yaw) > config.YAW_THRESHOLD or 
+                    abs(roll) > config.ROLL_THRESHOLD or
+                    pitch < config.PITCH_THRESHOLD
+                )
+                
+                # Logica di "Compensazione" (stile Tesla):
+                # Le soglie sono state rese più stringenti (0.25 e 0.75) perché quando la testa
+                # ruota, l'occhio si deforma in 2D falsando il calcolo.
+                is_compensating = False
+                if yaw > config.YAW_THRESHOLD and gaze_horiz_avg < 0.25:
+                    is_compensating = True # Testa a destra, sforzo oculare estremo a sinistra
+                elif yaw < -config.YAW_THRESHOLD and gaze_horiz_avg > 0.75:
+                    is_compensating = True # Testa a sinistra, sforzo oculare estremo a destra
+                elif pitch < config.PITCH_THRESHOLD and gaze_vert_avg < 0.35:
+                    is_compensating = True # Testa in giù, occhi molto in su
+
+                is_distracted = (is_head_distracted and not is_compensating) or (gaze_vert_avg > config.GAZE_DOWN_THRESHOLD)
+                
+                if is_distracted:
+                    distraction_consec_counter += 1
+                    
+                    if distraction_consec_counter >= config.DISTRACTION_CONSEC_FRAMES:
+                        distraction_alarm_active = True
+                        # Suono di avviso basso e vibrante (es. 1000Hz)
+                        play_alarm_sound(frequency=1000, duration_ms=400)
+                else:
+                    # LEAKY BUCKET: Invece di azzerare di botto a 0, facciamo "sgonfiare" il contatore.
+                    # Questo stabilizza l'algoritmo se si balla sul limite della soglia.
+                    distraction_consec_counter = max(0, distraction_consec_counter - 2)
+                    if distraction_consec_counter == 0:
+                        distraction_alarm_active = False
+
                 # --- DISEGNO LANDMARK SUL VOLTO PER FEEDBACK VISIVO ---
                 # Per mostrare all'utente che il Face Mesh sta tracciando correttamente,
                 # disegniamo cerchietti colorati sui punti chiave usati nei calcoli.
@@ -277,14 +318,15 @@ def main() -> None:
                     pt_b = landmarks[p_bot]
                     cv2.circle(frame_bgr, (int(pt_t[0]), int(pt_t[1])), 2, mouth_color, -1)
                     cv2.circle(frame_bgr, (int(pt_b[0]), int(pt_b[1])), 2, mouth_color, -1)
-
             else:
                 # Se il volto non viene rilevato, azzeriamo i contatori consecutivi
                 # e mettiamo in allerta il sistema di puntamento
                 ear_consec_counter = 0
                 mar_consec_counter = 0
+                distraction_consec_counter = 0
                 fatigue_alarm_active = False
                 yawn_alarm_active = False
+                distraction_alarm_active = False
 
             # --- RENDERING INTERFACCIA UTENTE STANDARD (TESTUALE AD ALTO CONTRASTO) ---
 
@@ -293,8 +335,10 @@ def main() -> None:
                 cv2.putText(frame_bgr, "STATO: VOLTO NON RILEVATO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
             elif fatigue_alarm_active:
                 cv2.putText(frame_bgr, "STATO: ALLERTA FATICA / COLPO DI SONNO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
+            elif distraction_alarm_active:
+                cv2.putText(frame_bgr, "STATO: DISTRAZIONE (SGUARDO/TESTA)!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
             elif yawn_alarm_active:
-                cv2.putText(frame_bgr, "STATO: ALLERTA SBADIGLIO / DISTRAZIONE!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, "STATO: ALLERTA SBADIGLIO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
             else:
                 cv2.putText(frame_bgr, "STATO: CONDUCENTE ATTENTO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2, cv2.LINE_AA)
 
@@ -308,9 +352,19 @@ def main() -> None:
                 mar_color = (0, 140, 255) if mar_val > config.MAR_THRESHOLD else (0, 255, 0)
                 cv2.putText(frame_bgr, f"MAR (Apertura Bocca): {mar_val:.3f} / Soglia: {config.MAR_THRESHOLD}", (15, 105), cv2.FONT_HERSHEY_SIMPLEX, 0.55, mar_color, 2, cv2.LINE_AA)
 
+                # Pose e Gaze
+                pose_color = (0, 0, 255) if is_head_distracted else (255, 255, 0)
+                gaze_color = (0, 0, 255) if gaze_vert_avg > config.GAZE_DOWN_THRESHOLD else (255, 255, 0)
+                cv2.putText(frame_bgr, f"Pitch: {pitch:.1f} | Yaw: {yaw:.1f}", (15, 135), cv2.FONT_HERSHEY_SIMPLEX, 0.5, pose_color, 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Gaze Vert: {gaze_vert_avg:.3f} | Horiz: {gaze_horiz_avg:.3f}", (15, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.5, gaze_color, 1, cv2.LINE_AA)
+                
+                if is_compensating:
+                    cv2.putText(frame_bgr, "[SGUARDO COMPENSATO]", (15, 185), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
+
                 # Contatori consecutivi
-                cv2.putText(frame_bgr, f"Frame Occhi Chiusi: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 145), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Frame Sbadigliando: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 175), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Occhi Chiusi: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 210), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Sbadigliando: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 235), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Distratto: {distraction_consec_counter} / {config.DISTRACTION_CONSEC_FRAMES}", (15, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
             # --- CALCOLO E TRACCIAMENTO DEI FPS REALI ---
             curr_time = time.time()
