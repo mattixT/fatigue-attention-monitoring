@@ -77,98 +77,74 @@ class FaceMeshDetector:
     ) -> None:
         """
         Inizializza la pipeline Face Mesh di MediaPipe con i parametri forniti.
-
-        Args:
-            static_image_mode (bool): Se True, tratta ogni frame come immagine statica
-                                     (rallenta ma è ideale per immagini singole).
-                                     Se False, usa il tracciamento temporale dei video.
-            max_num_faces (int): Numero massimo di volti da rilevare (default: 1).
-            refine_landmarks (bool): Se True, abilita i landmark raffinati attorno ad
-                                    occhi, labbra e iride (fondamentali per EAR/MAR).
-            min_detection_confidence (float): Soglia minima di affidabilità del rilevamento.
-            min_tracking_confidence (float): Soglia minima di affidabilità del tracciamento.
         """
-        # Carichiamo la classe FaceMesh dal modulo di MediaPipe se disponibile
-        try:
-            self.mp_face_mesh = mp.solutions.face_mesh
-            
-            # Istanziamo il modello Face Mesh configurato con i parametri accademici corretti
-            self.face_mesh = self.mp_face_mesh.FaceMesh(
-                static_image_mode=static_image_mode,
-                max_num_faces=max_num_faces,
-                refine_landmarks=refine_landmarks,
-                min_detection_confidence=min_detection_confidence,
-                min_tracking_confidence=min_tracking_confidence
-            )
-
-            # Inizializziamo le utility grafiche per il disegno dei punti
-            self.mp_draw = mp.solutions.drawing_utils
-            self.mp_drawing_styles = mp.solutions.drawing_styles
-            self.has_legacy_solutions = True
-        except AttributeError:
-            # Fallback accademico per ambienti Python >= 3.12 / 3.14 in cui
-            # la libreria MediaPipe legacy 'solutions' non è installata/compilata.
-            # Questo garantisce che la suite di validazione matematica possa
-            # comunque girare e testare EAR e MAR.
-            self.mp_face_mesh = None
+        import config
+        import time
+        from mediapipe.tasks import python
+        from mediapipe.tasks.python import vision
+        
+        self.is_video_mode = not static_image_mode
+        
+        # Verifichiamo che il modello task esista
+        if not config.MODEL_PATH.exists():
+            print(f"[ERRORE] Modello non trovato: {config.MODEL_PATH}. Assicurati di scaricarlo in models/")
             self.face_mesh = None
-            self.mp_draw = None
-            self.mp_drawing_styles = None
             self.has_legacy_solutions = False
-            print("[INFO] Ambiente di tracciamento legacy MediaPipe 'solutions' non disponibile.")
+            return
+            
+        base_options = python.BaseOptions(model_asset_path=str(config.MODEL_PATH))
+        options = vision.FaceLandmarkerOptions(
+            base_options=base_options,
+            output_face_blendshapes=False,
+            output_facial_transformation_matrixes=False,
+            num_faces=max_num_faces,
+            min_face_detection_confidence=min_detection_confidence,
+            min_face_presence_confidence=min_tracking_confidence,
+            min_tracking_confidence=min_tracking_confidence,
+            running_mode=vision.RunningMode.VIDEO if self.is_video_mode else vision.RunningMode.IMAGE
+        )
+
+        try:
+            self.face_mesh = vision.FaceLandmarker.create_from_options(options)
+            self.has_legacy_solutions = True # Flag di validità mantenuto per compatibilità
+        except Exception as e:
+            print(f"[ERRORE] Inizializzazione MediaPipe fallita: {e}")
+            self.face_mesh = None
+            self.has_legacy_solutions = False
 
     def get_landmarks(self, frame_rgb: np.ndarray, width: int, height: int) -> Optional[List[np.ndarray]]:
         """
         Elabora il frame RGB ed estrae le coordinate pixel dei landmark del primo volto rilevato.
-
-        Moltiplica le coordinate normalizzate (0-1) restituite da MediaPipe per la larghezza
-        e l'altezza del frame. Questa operazione di riscalamento rimuove la distorsione geometrica
-        dovuta all'aspect ratio non quadrato dello schermo, rendendo i calcoli EAR e MAR indipendenti
-        dalla risoluzione o proporzione del video.
-
-        Args:
-            frame_rgb (np.ndarray): Frame video pre-processato in formato RGB.
-            width (int): Larghezza effettiva del frame in pixel.
-            height (int): Altezza effettiva del frame in pixel.
-
-        Returns:
-            Optional[List[np.ndarray]]: Una lista di array NumPy (uno per ogni landmark con coordinate [x_px, y_px, z_px]),
-                                        oppure None se non viene rilevato alcun volto nel frame.
-
-        Scopo Accademico:
-            Mostrare la necessità della normalizzazione geometrica inversa (riscalamento pixel)
-            per evitare errori sistematici di misura nelle distanze euclidee tridimensionali.
         """
-        # Se non abbiamo la libreria Face Mesh compilata (es. Python 3.14), non possiamo elaborare
         if not self.has_legacy_solutions or self.face_mesh is None:
             return None
 
-        # Eseguiamo l'inferenza del modello Face Mesh sul frame RGB corrente
-        results = self.face_mesh.process(frame_rgb)
+        import time
+        import mediapipe as mp
+        
+        # Convertiamo il frame nel formato immagine richiesto dalla Tasks API
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
-        # Verifichiamo se MediaPipe ha rilevato almeno un volto
-        if not results.multi_face_landmarks:
+        if self.is_video_mode:
+            # Generiamo un timestamp monotono in millisecondi
+            timestamp_ms = int(time.perf_counter() * 1000)
+            results = self.face_mesh.detect_for_video(mp_image, timestamp_ms)
+        else:
+            results = self.face_mesh.detect(mp_image)
+
+        # Verifichiamo se è stato rilevato almeno un volto
+        if not results or not results.face_landmarks:
             return None
 
-        # Estraiamo i landmark relativi al primo volto rilevato
-        face_landmarks = results.multi_face_landmarks[0]
-
-        # Lista che conterrà le coordinate riscalate in pixel
+        # Estraiamo i landmark del primo volto rilevato
+        face_landmarks = results.face_landmarks[0]
         pixel_landmarks = []
 
-        # Iteriamo su tutti i landmark restituiti dal volto (solitamente 468 o 478 con refine)
-        for lm in face_landmarks.landmark:
-            # Moltiplichiamo x per la larghezza dell'immagine per ottenere il pixel X reale
+        # Iteriamo sui landmark (478 punti)
+        for lm in face_landmarks:
             x_px = lm.x * width
-            
-            # Moltiplichiamo y per l'altezza dell'immagine per ottenere il pixel Y reale
             y_px = lm.y * height
-            
-            # Lo z rappresenta la profondità (distanza dal piano focale della fotocamera).
-            # Viene riscalato storicamente utilizzando la stessa scala dell'asse x
             z_px = lm.z * width
-
-            # Aggiungiamo il punto tridimensionale come array NumPy per facilitare il calcolo vettoriale
             pixel_landmarks.append(np.array([x_px, y_px, z_px]))
 
         return pixel_landmarks
