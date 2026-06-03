@@ -30,6 +30,9 @@ from utils import play_alarm_sound
 # Importiamo il rilevatore facciale basato su MediaPipe
 from detector import FaceMeshDetector
 
+# Importiamo il logger del Modulo D per la raccolta dati di training
+from logger import SessionLogger, LABEL_MAP
+
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
     """
@@ -163,6 +166,10 @@ def main() -> None:
         min_detection_confidence=0.5,
         min_tracking_confidence=0.5
     )
+
+    # Inizializziamo il logger del Modulo D.
+    # Crea immediatamente il file CSV nella cartella data/ con nome univoco.
+    session_logger = SessionLogger()
 
     # --- INIZIALIZZAZIONE CONTATORI E STATI (Modulo C) ---
     
@@ -368,35 +375,92 @@ def main() -> None:
 
             # --- CALCOLO E TRACCIAMENTO DEI FPS REALI ---
             curr_time = time.time()
-            # Calcolo del frame rate effettivo di elaborazione
             fps_display = 1.0 / (curr_time - prev_time + 1e-6)
             prev_time = curr_time
 
             # Visualizziamo i FPS effettivi in basso a sinistra in piccolo
             cv2.putText(
-                frame_bgr, 
-                f"FPS: {fps_display:.1f}", 
-                (15, config.FRAME_HEIGHT - 15), 
-                cv2.FONT_HERSHEY_SIMPLEX, 
-                0.4, 
-                (150, 150, 150), 
-                1, 
-                cv2.LINE_AA
+                frame_bgr,
+                f"FPS: {fps_display:.1f}",
+                (15, config.FRAME_HEIGHT - 15),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.4, (150, 150, 150), 1, cv2.LINE_AA
+            )
+
+            # --- BANNER ETICHETTA CORRENTE (Modulo D) ---
+            # Mostriamo in basso a destra l'etichetta attiva e il numero totale di frame loggati.
+            # I colori distinguono visivamente lo scenario corrente durante la registrazione.
+            label_colors = {0: (180, 180, 180), 1: (0, 200, 255),
+                            2: (0, 100, 255),   3: (255, 200, 0)}
+            lbl_id   = session_logger.get_label()
+            lbl_name = session_logger.get_label_name().upper()
+            lbl_color = label_colors[lbl_id]
+            cv2.putText(
+                frame_bgr,
+                f"[REC] Label: {lbl_id}-{lbl_name}  frames: {session_logger.total_frames}",
+                (15, config.FRAME_HEIGHT - 35),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.45, lbl_color, 1, cv2.LINE_AA
             )
 
             # Visualizzazione del frame in una finestra grafica standard
             cv2.imshow("Driver Fatigue & Attention Monitoring - AI LAB", frame_bgr)
 
-            # Controllo tastiera: esce in modo pulito premendo il tasto 'q'
-            if cv2.waitKey(1) & 0xFF == ord('q'):
+            # --- GESTIONE TASTIERA ---
+            # cv2.waitKey(1) restituisce il codice ASCII del tasto premuto.
+            # Mascheriamo con 0xFF per compatibilità con sistemi a 64-bit.
+            key = cv2.waitKey(1) & 0xFF
+
+            # Tasto 'q': uscita pulita dal loop
+            if key == ord('q'):
                 print("[INFO] Tasto 'q' premuto. Chiusura pipeline...")
                 break
+
+            # Tasti 0-3: cambio etichetta manuale (Modulo D)
+            # Il cambio è immediato e confermato con un messaggio a console.
+            elif key == ord('0'):
+                session_logger.set_label(0)  # normal
+            elif key == ord('1'):
+                session_logger.set_label(1)  # drowsy
+            elif key == ord('2'):
+                session_logger.set_label(2)  # distracted
+            elif key == ord('3'):
+                session_logger.set_label(3)  # yawn
+
+            # --- LOGGING MODULO D ---
+            # Scriviamo una riga CSV per ogni frame processato.
+            # I valori di default (0.0 / False) vengono usati quando il viso non è rilevato.
+            session_logger.log_frame(
+                face_detected=face_detected,
+                ear_left=ear_left if face_detected else 0.0,
+                ear_right=ear_right if face_detected else 0.0,
+                ear_mean=ear_mean if face_detected else 0.0,
+                mar=mar_val if face_detected else 0.0,
+                roll=roll if face_detected else 0.0,
+                pitch=pitch if face_detected else 0.0,
+                yaw=yaw if face_detected else 0.0,
+                gaze_vert=gaze_vert_avg if face_detected else 0.5,
+                gaze_horiz=gaze_horiz_avg if face_detected else 0.5,
+                ear_consec=ear_consec_counter,
+                mar_consec=mar_consec_counter,
+                distraction_consec=distraction_consec_counter,
+                fatigue_alarm=fatigue_alarm_active,
+                yawn_alarm=yawn_alarm_active,
+                distraction_alarm=distraction_alarm_active,
+            )
+
+            # Flush su disco ogni 150 frame (~5 secondi a 30 FPS) per sicurezza.
+            # Previene la perdita di dati in caso di interruzione improvvisa.
+            if session_logger.total_frames % 150 == 0:
+                session_logger.flush()
 
     except KeyboardInterrupt:
         print("[INFO] Interruzione da tastiera rilevata (Ctrl+C).")
         
     finally:
-        # --- RILASCIO RISORSE ---
+        # --- RILASCIO RISORSE E CHIUSURA LOGGER ---
+        # Ordine: prima il logger (scrive le statistiche), poi webcam e MediaPipe.
+        session_logger.close()
         release_resources(cap, detector)
 
 
