@@ -209,19 +209,51 @@ def main() -> None:
             # Imposta la label automaticamente nel logger
             session_logger.set_label(current_label)
 
-            # --- SIMULAZIONE ALLARMI PER LA RACCOLTA AUTOMATICA ---
-            # L'auto-collector è uno script guidato (teleprompter). Per registrare
-            # nelle CSV quante volte un allarme è stato 'attivato' durante la
-            # sessione, qui impostiamo semplicemente lo stato dell'allarme in
-            # base alla label corrente. Non riproduciamo suoni (lo script è
-            # pensato per non disturbare il soggetto durante la raccolta).
-            # Mapping label -> allarme:
-            #   1 (drowsy)    -> fatigue_alarm
-            #   3 (yawn)      -> yawn_alarm
-            #   2 (distracted)-> distraction_alarm
-            fatigue_alarm_active = (current_label == 1)
-            yawn_alarm_active = (current_label == 3)
-            distraction_alarm_active = (current_label == 2)
+            # --- LOGICA GEOMETRICA (APPROCCIO 1) ---
+            # Calcoliamo la risposta dell'Approccio Geometrico in tempo reale
+            # per salvarla nel CSV e poterla poi confrontare con il ML.
+            if face_detected:
+                # Fatica
+                if ear_mean < config.EAR_THRESHOLD:
+                    ear_consec_counter += 1
+                    if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
+                        fatigue_alarm_active = True
+                else:
+                    ear_consec_counter = 0
+                    fatigue_alarm_active = False
+
+                # Sbadiglio
+                if mar_val > config.MAR_THRESHOLD:
+                    mar_consec_counter += 1
+                    if mar_consec_counter >= config.MAR_CONSEC_FRAMES:
+                        yawn_alarm_active = True
+                else:
+                    mar_consec_counter = 0
+                    yawn_alarm_active = False
+
+                # Distrazione
+                is_head_distracted = (abs(yaw) > config.YAW_THRESHOLD or abs(roll) > config.ROLL_THRESHOLD or pitch < config.PITCH_THRESHOLD)
+                is_compensating = False
+                if yaw > config.YAW_THRESHOLD and gaze_horiz_avg < 0.25: is_compensating = True
+                elif yaw < -config.YAW_THRESHOLD and gaze_horiz_avg > 0.75: is_compensating = True
+                elif pitch < config.PITCH_THRESHOLD and gaze_vert_avg < 0.35: is_compensating = True
+                
+                is_distracted = (is_head_distracted and not is_compensating) or (gaze_vert_avg > config.GAZE_DOWN_THRESHOLD)
+                if is_distracted:
+                    distraction_consec_counter += 1
+                    if distraction_consec_counter >= config.DISTRACTION_CONSEC_FRAMES:
+                        distraction_alarm_active = True
+                else:
+                    distraction_consec_counter = max(0, distraction_consec_counter - 2)
+                    if distraction_consec_counter == 0:
+                        distraction_alarm_active = False
+            else:
+                ear_consec_counter = 0
+                mar_consec_counter = 0
+                distraction_consec_counter = 0
+                fatigue_alarm_active = False
+                yawn_alarm_active = False
+                distraction_alarm_active = False
 
             # Disegna l'istruzione GIGANTE al centro dello schermo
             color = (0, 255, 0) if current_label == 0 else (0, 0, 255)

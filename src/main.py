@@ -40,7 +40,8 @@ from utils import play_alarm_sound
 from detector import FaceMeshDetector
 
 # Importiamo il logger del Modulo D per la raccolta dati di training
-from logger import SessionLogger, LABEL_MAP, LABEL_NAME_TO_ID
+# (Non lo usiamo più in main.py, l'abbiamo spostato in auto_collector.py)
+# from logger import SessionLogger, LABEL_MAP, LABEL_NAME_TO_ID
 
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
@@ -146,87 +147,20 @@ def release_resources(cap: cv2.VideoCapture, detector: FaceMeshDetector) -> None
 
 def parse_args() -> argparse.Namespace:
     """
-    Analizza gli argomenti da riga di comando per configurare la sessione.
-
-    Supporta l'argomento opzionale --label che permette di avviare una
-    mini-sessione mono-label senza dover cambiare manualmente etichetta
-    durante la registrazione.
-
-    Valori accettati per --label:
-      - Interi:  0 (normal), 1 (drowsy), 2 (distracted), 3 (yawn)
-      - Stringhe: "normal", "drowsy", "distracted", "yawn"
-
-    Returns:
-        argparse.Namespace: Oggetto con l'attributo `label` (int o None).
+    Analizza gli argomenti da riga di comando per configurare l'esecuzione.
     """
     parser = argparse.ArgumentParser(
-        description="Driver Fatigue & Attention Monitoring System — Raccolta dati.",
-        formatter_class=argparse.RawTextHelpFormatter,
-        epilog=(
-            "Esempi:\n"
-            "  python main.py                   # Sessione completa (cambio label manuale)\n"
-            "  python main.py --label 0         # Mini-sessione: solo 'normal'\n"
-            "  python main.py --label drowsy    # Mini-sessione: solo 'drowsy'\n"
-            "  python main.py --label 2         # Mini-sessione: solo 'distracted'\n"
-        )
+        description="Driver Fatigue & Attention Monitoring System — Demo Live.",
+        formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        "--label",
+        "--mode",
         type=str,
-        default=None,
-        metavar="LABEL",
-        help=(
-            "Etichetta fissa per la mini-sessione mono-label.\n"
-            "Accetta sia l'intero (0-3) sia il nome testuale:\n"
-            "  0 / normal     → guida attenta\n"
-            "  1 / drowsy     → fatica / colpo di sonno\n"
-            "  2 / distracted → distrazione (testa/sguardo)\n"
-            "  3 / yawn       → sbadiglio\n"
-            "Se omesso, si avvia in modalità sessione completa."
-        )
+        default="cv",
+        choices=["cv", "ml"],
+        help="Modalità di esecuzione: 'cv' (soglie geometriche) o 'ml' (Random Forest su finestre temporali)."
     )
     return parser.parse_args()
-
-
-def resolve_label_arg(raw: str) -> int:
-    """
-    Converte il valore grezzo dell'argomento --label in un intero valido.
-
-    Accetta sia la forma numerica ("0", "1", "2", "3") sia la forma
-    testuale ("normal", "drowsy", "distracted", "yawn"), in modo da
-    rendere il comando più leggibile per tutti i membri del gruppo.
-
-    Args:
-        raw (str): Stringa proveniente da argparse (es. "1" o "drowsy").
-
-    Returns:
-        int: L'indice numerico della label (0, 1, 2 o 3).
-
-    Raises:
-        SystemExit: Stampa un messaggio d'errore ed esce se il valore non
-                    è riconoscibile come label valida.
-    """
-    # Proviamo prima a interpretare il valore come intero.
-    try:
-        label_id = int(raw)
-        if label_id in LABEL_MAP:
-            return label_id
-    except ValueError:
-        pass  # Non è un intero: proviamo con il nome testuale.
-
-    # Proviamo a cercare il valore nella mappa inversa (nome → intero).
-    # La ricerca è case-insensitive per comodità (es. "Drowsy" == "drowsy").
-    label_lower = raw.lower()
-    if label_lower in LABEL_NAME_TO_ID:
-        return LABEL_NAME_TO_ID[label_lower]
-
-    # Nessun match trovato: stampiamo l'errore e usciamo.
-    print(
-        f"[ERRORE] Valore --label non riconosciuto: '{raw}'.\n"
-        f"         Valori accettati: {list(LABEL_MAP.keys())} "
-        f"oppure {list(LABEL_MAP.values())}"
-    )
-    sys.exit(1)
 
 
 def main() -> None:
@@ -234,26 +168,18 @@ def main() -> None:
     Loop principale del sistema di monitoraggio integrato.
 
     Coordina la pipeline unificata dei moduli A, B e C:
-      1. Analizza gli argomenti da riga di comando (--label per mini-sessioni).
+      1. Analizza gli argomenti da riga di comando (--mode cv o ml).
       2. Inizializza la webcam (Modulo A) e il FaceMeshDetector (Modulo B).
-      3. Inizializza i contatori consecutivi per EAR e MAR (Modulo C).
-      4. Legge e preprocessa ciascun frame (Modulo A).
-      5. Rileva i landmark facciali ed calcola EAR e MAR (Modulo B).
-      6. Gestisce la logica temporale ed attiva gli allarmi asincroni (Modulo C).
-      7. Renderizza l'interfaccia grafica standard con testi ad alto contrasto (Modulo C).
-      8. Gestisce l'uscita pulita con il tasto 'q'.
+      3. Legge e preprocessa ciascun frame (Modulo A).
+      4. Rileva i landmark facciali ed calcola EAR e MAR (Modulo B).
+      5. Gestisce la logica (CV fissa o ML) ed attiva gli allarmi asincroni (Modulo C).
+      6. Renderizza l'interfaccia grafica standard con testi ad alto contrasto.
+      7. Gestisce l'uscita pulita con il tasto 'q'.
     """
     # --- PARSING ARGOMENTI DA RIGA DI COMANDO ---
-    # Determiniamo se siamo in modalità mini-sessione (--label specificata)
-    # oppure in modalità sessione completa (nessun argomento).
     args = parse_args()
 
-    # Convertiamo l'argomento grezzo in un intero valido (o None se non specificato).
-    label_override: int | None = None
-    if args.label is not None:
-        label_override = resolve_label_arg(args.label)
-
-    print("[INFO] Avvio del Driver Fatigue & Attention Monitoring System...")
+    print(f"[INFO] Avvio del Driver Fatigue & Attention Monitoring System in modalità: {args.mode.upper()}")
 
     # --- INIZIALIZZAZIONE COMPONENTI (Moduli A e B) ---
     cap = initialize_camera(
@@ -271,12 +197,6 @@ def main() -> None:
         min_detection_confidence=0.5,
         min_tracking_confidence=0.5
     )
-
-    # Inizializziamo il logger del Modulo D.
-    # Se label_override è specificata, crea una mini-sessione mono-label
-    # con nome file che include il suffisso della label (es. ..._drowsy.csv).
-    # Se None, avvia una sessione completa con cambio label da tastiera.
-    session_logger = SessionLogger(label_override=label_override)
 
     # --- INIZIALIZZAZIONE CONTATORI E STATI (Modulo C) ---
 
@@ -494,26 +414,6 @@ def main() -> None:
                 0.4, (150, 150, 150), 1, cv2.LINE_AA
             )
 
-            # --- BANNER ETICHETTA CORRENTE (Modulo D) ---
-            # Mostriamo in basso a sinistra l'etichetta attiva e il numero totale di frame loggati.
-            # I colori distinguono visivamente lo scenario corrente durante la registrazione.
-            label_colors = {0: (180, 180, 180), 1: (0, 200, 255),
-                            2: (0, 100, 255),   3: (255, 200, 0)}
-            lbl_id    = session_logger.get_label()
-            lbl_name  = session_logger.get_label_name().upper()
-            lbl_color = label_colors[lbl_id]
-
-            # In modalità mono-label aggiungiamo il suffisso "[LOCKED]" per
-            # ricordare all'operatore che la label NON è modificabile da tastiera.
-            locked_suffix = " [LOCKED]" if session_logger.is_label_locked else ""
-            cv2.putText(
-                frame_bgr,
-                f"[REC] Label: {lbl_id}-{lbl_name}{locked_suffix}  frames: {session_logger.total_frames}",
-                (15, config.FRAME_HEIGHT - 35),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.45, lbl_color, 1, cv2.LINE_AA
-            )
-
             # Visualizzazione del frame in una finestra grafica standard
             cv2.imshow("Driver Fatigue & Attention Monitoring - AI LAB", frame_bgr)
 
@@ -527,52 +427,11 @@ def main() -> None:
                 print("[INFO] Tasto 'q' premuto. Chiusura pipeline...")
                 break
 
-            # Tasti 0-3: cambio etichetta manuale (Modulo D).
-            # In modalità mono-label (is_label_locked=True), set_label() stamperà
-            # un avviso e ignorerà la richiesta, senza modificare la label.
-            elif key == ord('0'):
-                session_logger.set_label(0)  # normal
-            elif key == ord('1'):
-                session_logger.set_label(1)  # drowsy
-            elif key == ord('2'):
-                session_logger.set_label(2)  # distracted
-            elif key == ord('3'):
-                session_logger.set_label(3)  # yawn
-
-            # --- LOGGING MODULO D ---
-            # Scriviamo una riga CSV per ogni frame processato.
-            # I valori di default (0.0 / False) vengono usati quando il viso non è rilevato.
-            session_logger.log_frame(
-                face_detected=face_detected,
-                ear_left=ear_left if face_detected else 0.0,
-                ear_right=ear_right if face_detected else 0.0,
-                ear_mean=ear_mean if face_detected else 0.0,
-                mar=mar_val if face_detected else 0.0,
-                roll=roll if face_detected else 0.0,
-                pitch=pitch if face_detected else 0.0,
-                yaw=yaw if face_detected else 0.0,
-                gaze_vert=gaze_vert_avg if face_detected else 0.5,
-                gaze_horiz=gaze_horiz_avg if face_detected else 0.5,
-                ear_consec=ear_consec_counter,
-                mar_consec=mar_consec_counter,
-                distraction_consec=distraction_consec_counter,
-                fatigue_alarm=fatigue_alarm_active,
-                yawn_alarm=yawn_alarm_active,
-                distraction_alarm=distraction_alarm_active,
-            )
-
-            # Flush su disco ogni 150 frame (~5 secondi a 30 FPS) per sicurezza.
-            # Previene la perdita di dati in caso di interruzione improvvisa.
-            if session_logger.total_frames % 150 == 0:
-                session_logger.flush()
-
     except KeyboardInterrupt:
         print("[INFO] Interruzione da tastiera rilevata (Ctrl+C).")
 
     finally:
-        # --- RILASCIO RISORSE E CHIUSURA LOGGER ---
-        # Ordine: prima il logger (scrive le statistiche), poi webcam e MediaPipe.
-        session_logger.close()
+        # --- RILASCIO RISORSE ---
         release_resources(cap, detector)
 
 
