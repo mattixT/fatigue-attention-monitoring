@@ -28,3 +28,9 @@ scikit-learn>=1.3.0
 # Matplotlib: libreria per la generazione dei grafici di accuratezza e
 # dei plot sperimentali richiesti nella relazione finale (Modulo D).
 matplotlib>=3.7.0
+
+# Pandas: manipolazione dei dati in formato tabulare (estrazione CSV).
+pandas>=2.0.0
+
+# Seaborn: visualizzazione avanzata dei dati (grafici accademici per il paper).
+seaborn>=0.12.0
