@@ -2,8 +2,9 @@
 
 **File di riferimento:** `src/logger.py`  
 **Integrazione:** `src/main.py`  
-**Output:** `data/session_YYYYMMDD_HHMMSS.csv`  
-**Data:** 03/06/2026
+**Output:** `data/session_YYYYMMDD_HHMMSS[_<label>].csv`  
+**Data:** 03/06/2026  
+**Ultima modifica:** 04/06/2026 — aggiunta modalità mini-sessione mono-label
 
 ---
 
@@ -19,20 +20,24 @@ Questi CSV sono il **dataset di training**: senza di essi, non è possibile adde
 
 ## Come funziona la raccolta dati
 
-### 1. Avvio automatico
-Il logger si avvia automaticamente con `python3 src/main.py`. Non è necessario nessun argomento aggiuntivo. Il file CSV viene creato immediatamente nella cartella `data/`:
+Sono disponibili **due modalità** di sessione. Entrambe producono file CSV compatibili al 100% per il training del Random Forest.
 
+---
+
+### Modalità 1 — Sessione Completa (multi-label)
+
+Avvia il sistema senza argomenti e alterna le label manualmente durante la registrazione:
+
+```bash
+python3 src/main.py
 ```
-data/
-  session_20260603_102305.csv   ← sessione del 3 giugno alle 10:23
-  session_20260603_143812.csv   ← sessione del 3 giugno alle 14:38
-  ...
+
+File prodotto:
+```
+data/session_20260604_143000.csv
 ```
 
-Ogni sessione ha un nome univoco basato sul timestamp: non c'è rischio di sovrascrivere sessioni precedenti.
-
-### 2. Etichettatura manuale in tempo reale
-Durante la sessione, premi i tasti numerici **mentre guardi la webcam** per indicare al sistema quale scenario stai simulando:
+Durante la sessione premi i tasti numerici **mentre guardi la webcam** per indicare lo scenario:
 
 | Tasto | Etichetta | Scenario da simulare |
 |---|---|---|
@@ -41,33 +46,76 @@ Durante la sessione, premi i tasti numerici **mentre guardi la webcam** per indi
 | **`2`** | `distracted` | Distrazione: guarda in basso (simula telefono) oppure gira la testa di 35°+ |
 | **`3`** | `yawn` | Sbadiglio: apri vistosamente la bocca per 1-2 secondi |
 
-L'etichetta attiva è sempre visibile sul frame in basso a sinistra:
-```
-[REC] Label: 0-NORMAL   frames: 1247
-```
-Il colore cambia a seconda dello scenario:
-- ⚪ **Grigio** → Normal
-- 🟡 **Giallo** → Drowsy  
-- 🟠 **Arancione** → Distracted
-- 🔵 **Ciano** → Yawn
+---
 
-### 3. Fine sessione
+### Modalità 2 — Mini-sessione Mono-label ⭐ (consigliata per raccolta rapida)
+
+Passa l'argomento `--label` per bloccare la sessione su un'unica etichetta. Utile quando hai solo pochi minuti e vuoi concentrarti su un singolo comportamento.
+
+```bash
+# Forma numerica
+python3 src/main.py --label 0    # solo "normal"
+python3 src/main.py --label 1    # solo "drowsy"
+python3 src/main.py --label 2    # solo "distracted"
+python3 src/main.py --label 3    # solo "yawn"
+
+# Forma testuale (equivalente)
+python3 src/main.py --label normal
+python3 src/main.py --label drowsy
+python3 src/main.py --label distracted
+python3 src/main.py --label yawn
+```
+
+File prodotto — il nome include automaticamente il suffisso della label:
+```
+data/session_20260604_143000_drowsy.csv
+data/session_20260604_150000_normal.csv
+...
+```
+
+In questa modalità:
+- La label è **bloccata** per tutta la sessione (i tasti 0-3 vengono ignorati con un avviso)
+- Il banner in basso mostra `[LOCKED]` per ricordare che non è modificabile:
+  ```
+  [REC] Label: 1-DROWSY [LOCKED]   frames: 847
+  ```
+- Puoi terminare normalmente con `q`
+
+> **Perché funziona con il Random Forest?**  
+> Il trainer ML legge tutti i CSV nella cartella `data/` e li concatena in un unico DataFrame con `pandas.concat()`. Che i dati provengano da file separati o da un unico file multisessione non fa differenza: quello che conta è la colonna `label` in ogni riga.
+
+---
+
+### Confronto tra le due modalità
+
+| | Sessione Completa | Mini-sessione Mono-label |
+|---|---|---|
+| **Comando** | `python3 src/main.py` | `python3 src/main.py --label X` |
+| **Nome file** | `session_YYYYMMDD_HHMMSS.csv` | `session_YYYYMMDD_HHMMSS_<label>.csv` |
+| **Label** | Cambia con tasti 0-3 | Fissa, tasti bloccati |
+| **Tempo richiesto** | ~20 min per tutte le label | ~5 min per label |
+| **Quando usarla** | Sessione unica completa | Quando si ha poco tempo |
+
+---
+
+### Fine sessione
 Premi `q` per chiudere. Il sistema stampa automaticamente le statistiche:
 
 ```
 ============================================================
 [MODULO D] SESSIONE DI LOGGING TERMINATA
 ============================================================
-  File salvato:     data/session_20260603_102305.csv
-  Durata sessione:  18.3 minuti
-  Frame totali:     32940
-  FPS medio:        30.0
+  File salvato:     data/session_20260604_143000_drowsy.csv
+  Modalità:         MONO-LABEL (DROWSY)
+  Durata sessione:  4.8 secondi
+  Frame totali:     847
+  FPS medio:        29.6
 
   Distribuzione dei campioni per etichetta:
-    [0] normal       →   8235 frame ( 25.0%)  ████████████
-    [1] drowsy       →   8235 frame ( 25.0%)  ████████████
-    [2] distracted   →   8235 frame ( 25.0%)  ████████████
-    [3] yawn         →   8235 frame ( 25.0%)  ████████████
+    [0] normal       →      0 frame (  0.0%)
+    [1] drowsy       →    847 frame (100.0%)  ██████████████████████████████████████████████████
+    [2] distracted   →      0 frame (  0.0%)
+    [3] yawn         →      0 frame (  0.0%)
 ============================================================
 ```
 
@@ -116,19 +164,34 @@ Ogni riga del CSV rappresenta **un frame** (un campione di training). Le 19 colo
 
 ## Protocollo consigliato per la raccolta dati
 
-Per ottenere un dataset bilanciato e rappresentativo, ogni componente del gruppo dovrebbe seguire questo protocollo:
+Usate le **mini-sessioni mono-label** per massimizzare la flessibilità: ogni membro del gruppo può registrare i propri dati in 4 sessioni brevi separate, anche in momenti diversi.
 
-### Durata totale: ~20 minuti per persona
+### Strategia rapida: 4 mini-sessioni da ~5 minuti
 
-| Fase | Tasto | Durata | Cosa fare |
-|---|---|---|---|
-| **Riscaldamento** | — | 2 min | Non registrare: calibrate la postazione |
-| **Normal** | `0` | 5 min | Guardate dritto la webcam, comportamento naturale |
-| **Drowsy** | `1` | 5 min | Alternate: occhi chiusi 2-3s, poi aperti; ogni 30s abbassate la testa |
-| **Distracted** | `2` | 5 min | Alternate: testa girata 40°+ per 3s, poi dritti; ogni 30s guardate in basso |
-| **Yawn** | `3` | 5 min | Sbadigliate ogni 10-15 secondi in modo vistoso |
+```bash
+# Sessione 1: comportamento normale (~5 min)
+python3 src/main.py --label normal
 
-### Con 4 persone × 20 minuti × 30 FPS = ~144.000 frame totali
+# Sessione 2: fatica (~5 min)
+python3 src/main.py --label drowsy
+
+# Sessione 3: distrazione (~5 min)
+python3 src/main.py --label distracted
+
+# Sessione 4: sbadiglio (~5 min)
+python3 src/main.py --label yawn
+```
+
+| Mini-sessione | Durata | Cosa fare |
+|---|---|---|
+| **Normal** | 5 min | Guardate dritto la webcam, comportamento naturale |
+| **Drowsy** | 5 min | Alternate: occhi chiusi 2-3s, poi aperti; ogni 30s abbassate la testa |
+| **Distracted** | 5 min | Alternate: testa girata 40°+ per 3s, poi dritti; ogni 30s guardate in basso |
+| **Yawn** | 5 min | Sbadigliate ogni 10-15 secondi in modo vistoso |
+
+> **Nota:** Per la sessione `yawn`, è normale avere meno frame "attivi": i frame tra uno sbadiglio e l'altro vengono comunque registrati con `label=3`, il che aiuta il modello a imparare la transizione pre/post-sbadiglio.
+
+### Stima del dataset con 4 persone × 4 mini-sessioni × 5 min × 30 FPS ≈ 144.000 frame totali
 
 Il dataset risultante sarà sufficiente per addestrare un Random Forest robusto con cross-validation.
 
