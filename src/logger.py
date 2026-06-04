@@ -92,6 +92,13 @@ CSV_COLUMNS: list[str] = [
     "face_detected",       # 1 se il viso è stato rilevato nel frame, 0 altrimenti
 ]
 
+# Aggiungiamo colonne per i conteggi delle attivazioni degli allarmi
+CSV_COLUMNS += [
+    "fatigue_alarm_count",
+    "yawn_alarm_count",
+    "distraction_alarm_count",
+]
+
 
 # =============================================================================
 # Classe Principale: SessionLogger
@@ -209,6 +216,15 @@ class SessionLogger:
         # Contatori interni per le statistiche di fine sessione.
         self._total_frames: int = 0
         self._frames_per_label: dict[int, int] = {k: 0 for k in LABEL_MAP}
+        # Contatori per il numero di attivazioni (transizioni False -> True)
+        self._fatigue_alarm_count: int = 0
+        self._yawn_alarm_count: int = 0
+        self._distraction_alarm_count: int = 0
+
+        # Stati precedenti degli allarmi per rilevare transizioni
+        self._prev_fatigue_alarm: bool = False
+        self._prev_yawn_alarm: bool = False
+        self._prev_distraction_alarm: bool = False
 
         # Apriamo il file CSV in modalità scrittura (newline='' richiesto da csv.writer su Windows).
         # Il file rimane aperto per tutta la durata della sessione per efficienza.
@@ -362,18 +378,43 @@ class SessionLogger:
         # Calcoliamo il timestamp relativo all'inizio della sessione in millisecondi.
         timestamp_ms = (time.perf_counter() * 1000.0) - self._session_start_ms
 
+        # If the face was not detected, write empty strings for numeric
+        # features so that pandas will interpret them as NaN instead of 0.0.
+        # This avoids confusing frames-without-face with valid zero-valued
+        # measurements (e.g. a real EAR of 0.0).
+        if not face_detected:
+            ear_left_val = ""
+            ear_right_val = ""
+            ear_mean_val = ""
+            mar_val = ""
+            roll_val = ""
+            pitch_val = ""
+            yaw_val = ""
+            gaze_vert_val = ""
+            gaze_horiz_val = ""
+        else:
+            ear_left_val = round(ear_left, 5)
+            ear_right_val = round(ear_right, 5)
+            ear_mean_val = round(ear_mean, 5)
+            mar_val = round(mar, 5)
+            roll_val = round(roll, 3)
+            pitch_val = round(pitch, 3)
+            yaw_val = round(yaw, 3)
+            gaze_vert_val = round(gaze_vert, 4)
+            gaze_horiz_val = round(gaze_horiz, 4)
+
         # Costruiamo il dizionario della riga (chiavi = nomi colonne CSV).
         row = {
             "timestamp_ms":       round(timestamp_ms, 2),
-            "ear_left":           round(ear_left, 5),
-            "ear_right":          round(ear_right, 5),
-            "ear_mean":           round(ear_mean, 5),
-            "mar":                round(mar, 5),
-            "roll":               round(roll, 3),
-            "pitch":              round(pitch, 3),
-            "yaw":                round(yaw, 3),
-            "gaze_vert":          round(gaze_vert, 4),
-            "gaze_horiz":         round(gaze_horiz, 4),
+            "ear_left":           ear_left_val,
+            "ear_right":          ear_right_val,
+            "ear_mean":           ear_mean_val,
+            "mar":                mar_val,
+            "roll":               roll_val,
+            "pitch":              pitch_val,
+            "yaw":                yaw_val,
+            "gaze_vert":          gaze_vert_val,
+            "gaze_horiz":         gaze_horiz_val,
             "ear_consec":         ear_consec,
             "mar_consec":         mar_consec,
             "distraction_consec": distraction_consec,
@@ -384,6 +425,9 @@ class SessionLogger:
             "label":              self._current_label,
             "label_name":         LABEL_MAP[self._current_label],
             "face_detected":      int(face_detected),
+            "fatigue_alarm_count": self._fatigue_alarm_count,
+            "yawn_alarm_count": self._yawn_alarm_count,
+            "distraction_alarm_count": self._distraction_alarm_count,
         }
 
         # Scriviamo la riga nel file CSV tramite il DictWriter.
@@ -392,6 +436,22 @@ class SessionLogger:
         # Aggiorniamo i contatori interni per le statistiche finali.
         self._total_frames += 1
         self._frames_per_label[self._current_label] += 1
+
+        # Rileviamo transizioni False -> True e incrementiamo i conteggi
+        # Le transizioni vengono rilevate dopo aver scritto la riga corrente
+        # in modo che la riga contenente l'attivazione riporti il conteggio
+        # inclusivo (cioè comprenda l'attivazione attuale).
+        if fatigue_alarm and not self._prev_fatigue_alarm:
+            self._fatigue_alarm_count += 1
+        if yawn_alarm and not self._prev_yawn_alarm:
+            self._yawn_alarm_count += 1
+        if distraction_alarm and not self._prev_distraction_alarm:
+            self._distraction_alarm_count += 1
+
+        # Aggiorniamo gli stati precedenti per il prossimo frame
+        self._prev_fatigue_alarm = bool(fatigue_alarm)
+        self._prev_yawn_alarm = bool(yawn_alarm)
+        self._prev_distraction_alarm = bool(distraction_alarm)
 
     # -------------------------------------------------------------------------
 
