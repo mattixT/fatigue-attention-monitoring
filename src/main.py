@@ -29,6 +29,10 @@ import argparse
 import cv2
 import time
 import numpy as np
+import pickle
+import pandas as pd
+from collections import deque
+from pathlib import Path
 
 # Importiamo la configurazione centralizzata
 import config
@@ -181,6 +185,17 @@ def main() -> None:
 
     print(f"[INFO] Avvio del Driver Fatigue & Attention Monitoring System in modalità: {args.mode.upper()}")
 
+    # --- CARICAMENTO MODELLO ML (SE RICHIESTO) ---
+    rf_model = None
+    if args.mode == "ml":
+        model_path = Path(__file__).parent.parent / "models" / "rf_model.pkl"
+        if not model_path.exists():
+            print(f"[ERRORE] Modello ML non trovato in {model_path}. Eseguire prima src/train_model.py.")
+            sys.exit(1)
+        with open(model_path, "rb") as f:
+            rf_model = pickle.load(f)
+        print("[INFO] Modello Random Forest caricato con successo per l'inferenza real-time.")
+
     # --- INIZIALIZZAZIONE COMPONENTI (Moduli A e B) ---
     cap = initialize_camera(
         camera_index=config.CAMERA_INDEX,
@@ -205,6 +220,11 @@ def main() -> None:
     ear_consec_counter = 0
     mar_consec_counter = 0
     distraction_consec_counter = 0
+
+    # Buffer temporale per la modalità ML
+    window_size = 15
+    temporal_buffer = deque(maxlen=window_size)
+    ml_confidence_str = ""
 
     # Stato attivo dell'allarme per Fatica (Occhi Chiusi), Sbadiglio e Distrazione
     fatigue_alarm_active = False
@@ -253,80 +273,103 @@ def main() -> None:
                 roll, pitch, yaw = detector.compute_head_pose(landmarks, config.FRAME_WIDTH, config.FRAME_HEIGHT)
                 gaze_vert_avg, gaze_horiz_avg = detector.compute_gaze(landmarks)
 
-                # 3. LOGICA TEMPORALE PER COLPO DI SONNO (FATICA)
-                # Controlliamo se l'EAR medio è sceso sotto la soglia critica
-                if ear_mean < config.EAR_THRESHOLD:
-                    # Incrementiamo il contatore di frame consecutivi
-                    ear_consec_counter += 1
-
-                    # Se il conducente tiene gli occhi chiusi per un intervallo prolungato
-                    # (più di EAR_CONSEC_FRAMES frame, es. 15 frame a 30 FPS ~ 0.5s)
-                    if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
-                        # Attiviamo lo stato di allarme fatica
-                        fatigue_alarm_active = True
-
-                        # Riproduciamo il segnale acustico in background (asincrono e non bloccante)
-                        # Frequenza acuta a 2200Hz per destare attenzione
-                        play_alarm_sound(frequency=2200, duration_ms=300)
-                else:
-                    # Se l'EAR risale sopra la soglia, azzeriamo immediatamente il contatore.
-                    # Questo garantisce che un normale battito di ciglia fisiologico (EAR basso
-                    # per soli 5-10 frame) NON attivi mai l'allarme fatica, eliminando i falsi positivi!
-                    ear_consec_counter = 0
-                    fatigue_alarm_active = False
-
-                # 4. LOGICA TEMPORALE PER LO SBADIGLIO (DISTRAZIONE)
-                # Controlliamo se la bocca supera la soglia di apertura MAR
-                if mar_val > config.MAR_THRESHOLD:
-                    # Incrementiamo il contatore di frame consecutivi
-                    mar_consec_counter += 1
-
-                    # Se la bocca resta aperta continuativamente per più di MAR_CONSEC_FRAMES frame
-                    # (es. 20 frame ~ 0.67s), confermiamo che si tratta di uno sbadiglio e non di parlato.
-                    if mar_consec_counter >= config.MAR_CONSEC_FRAMES:
-                        yawn_alarm_active = True
-
-                        # Riproduciamo un suono a frequenza leggermente diversa (1600Hz)
-                        play_alarm_sound(frequency=1600, duration_ms=300)
-                else:
-                    # Azzeriamo se il valore scende, filtrando movimenti veloci della bocca
-                    mar_consec_counter = 0
-                    yawn_alarm_active = False
-
-                # 5. LOGICA TEMPORALE PER LA DISTRAZIONE (Posa + Sguardo)
-                # Controlliamo se testa è ruotata, inclinata, abbassata, o lo sguardo è al telefono
+                # Calcolo distrazione base usato sia da UI che da CV mode
                 is_head_distracted = (
                     abs(yaw) > config.YAW_THRESHOLD or
                     abs(roll) > config.ROLL_THRESHOLD or
                     pitch < config.PITCH_THRESHOLD
                 )
 
-                # Logica di "Compensazione" (stile Tesla):
-                # Le soglie sono state rese più stringenti (0.25 e 0.75) perché quando la testa
-                # ruota, l'occhio si deforma in 2D falsando il calcolo.
                 is_compensating = False
                 if yaw > config.YAW_THRESHOLD and gaze_horiz_avg < 0.25:
-                    is_compensating = True  # Testa a destra, sforzo oculare estremo a sinistra
+                    is_compensating = True
                 elif yaw < -config.YAW_THRESHOLD and gaze_horiz_avg > 0.75:
-                    is_compensating = True  # Testa a sinistra, sforzo oculare estremo a destra
+                    is_compensating = True
                 elif pitch < config.PITCH_THRESHOLD and gaze_vert_avg < 0.35:
-                    is_compensating = True  # Testa in giù, occhi molto in su
+                    is_compensating = True
 
                 is_distracted = (is_head_distracted and not is_compensating) or (gaze_vert_avg > config.GAZE_DOWN_THRESHOLD)
 
+                # --- AGGIORNAMENTO CONTATORI (Visivo per tutti, Logico solo per CV) ---
+                if ear_mean < config.EAR_THRESHOLD:
+                    ear_consec_counter += 1
+                else:
+                    ear_consec_counter = 0
+
+                if mar_val > config.MAR_THRESHOLD:
+                    mar_consec_counter += 1
+                else:
+                    mar_consec_counter = 0
+
                 if is_distracted:
                     distraction_consec_counter += 1
+                else:
+                    distraction_consec_counter = max(0, distraction_consec_counter - 2)
+
+
+                # --- LOGICA DEGLI ALLARMI ---
+                if args.mode == "cv":
+                    # =========================================================================
+                    # APPROCCIO GEOMETRICO CON FINESTRA TEMPORALE (Soglie fisse)
+                    # =========================================================================
+                    
+                    if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
+                        fatigue_alarm_active = True
+                        play_alarm_sound(frequency=2200, duration_ms=300)
+                    else:
+                        fatigue_alarm_active = False
+
+                    if mar_consec_counter >= config.MAR_CONSEC_FRAMES:
+                        yawn_alarm_active = True
+                        play_alarm_sound(frequency=1600, duration_ms=300)
+                    else:
+                        yawn_alarm_active = False
 
                     if distraction_consec_counter >= config.DISTRACTION_CONSEC_FRAMES:
                         distraction_alarm_active = True
-                        # Suono di avviso basso e vibrante (es. 1000Hz)
                         play_alarm_sound(frequency=1000, duration_ms=400)
-                else:
-                    # LEAKY BUCKET: Invece di azzerare di botto a 0, facciamo "sgonfiare" il contatore.
-                    # Questo stabilizza l'algoritmo se si balla sul limite della soglia.
-                    distraction_consec_counter = max(0, distraction_consec_counter - 2)
-                    if distraction_consec_counter == 0:
+                    elif distraction_consec_counter == 0:
                         distraction_alarm_active = False
+
+                else:
+                    # =========================================================================
+                    # APPROCCIO MACHINE LEARNING (Random Forest su Buffer Temporale)
+                    # =========================================================================
+                    current_features = {
+                        'ear_mean': ear_mean,
+                        'mar': mar_val,
+                        'pitch': pitch,
+                        'yaw': yaw,
+                        'roll': roll,
+                        'gaze_vert': gaze_vert_avg,
+                        'gaze_horiz': gaze_horiz_avg
+                    }
+                    temporal_buffer.append(current_features)
+                    
+                    # Resettiamo sempre gli allarmi all'inizio del frame in ML mode
+                    fatigue_alarm_active = False
+                    yawn_alarm_active = False
+                    distraction_alarm_active = False
+                    
+                    if len(temporal_buffer) == window_size:
+                        df_temp = pd.DataFrame(list(temporal_buffer))
+                        df_mean = df_temp.mean().add_suffix('_mean')
+                        df_std = df_temp.std(ddof=1).add_suffix('_std')
+                        X = pd.concat([df_mean, df_std]).to_frame().T
+                        
+                        pred_label = rf_model.predict(X)[0]
+                        pred_proba = rf_model.predict_proba(X)[0]
+
+                        
+                        if pred_label == 1:
+                            fatigue_alarm_active = True
+                            play_alarm_sound(frequency=2200, duration_ms=300)
+                        elif pred_label == 2:
+                            distraction_alarm_active = True
+                            play_alarm_sound(frequency=1000, duration_ms=400)
+                        elif pred_label == 3:
+                            yawn_alarm_active = True
+                            play_alarm_sound(frequency=1600, duration_ms=300)
 
                 # --- DISEGNO LANDMARK SUL VOLTO PER FEEDBACK VISIVO ---
                 # Per mostrare all'utente che il Face Mesh sta tracciando correttamente,
@@ -358,6 +401,10 @@ def main() -> None:
                 ear_consec_counter = 0
                 mar_consec_counter = 0
                 distraction_consec_counter = 0
+                if args.mode == "ml":
+                    temporal_buffer.clear()
+                    ml_confidence_str = ""
+                    
                 fatigue_alarm_active = False
                 yawn_alarm_active = False
                 distraction_alarm_active = False
@@ -365,40 +412,48 @@ def main() -> None:
             # --- RENDERING INTERFACCIA UTENTE STANDARD (TESTUALE AD ALTO CONTRASTO) ---
 
             # 1. Indicatore dello Stato Generale (in alto a sinistra)
+            mode_prefix = "[ML] " if args.mode == "ml" else "[CV] "
             if not face_detected:
-                cv2.putText(frame_bgr, "STATO: VOLTO NON RILEVATO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATO: VOLTO NON RILEVATO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
             elif fatigue_alarm_active:
-                cv2.putText(frame_bgr, "STATO: ALLERTA FATICA / COLPO DI SONNO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATO: ALLERTA FATICA / COLPO DI SONNO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
             elif distraction_alarm_active:
-                cv2.putText(frame_bgr, "STATO: DISTRAZIONE (SGUARDO/TESTA)!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATO: DISTRAZIONE (SGUARDO/TESTA)!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
             elif yawn_alarm_active:
-                cv2.putText(frame_bgr, "STATO: ALLERTA SBADIGLIO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATO: ALLERTA SBADIGLIO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
             else:
-                cv2.putText(frame_bgr, "STATO: CONDUCENTE ATTENTO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATO: CONDUCENTE ATTENTO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2, cv2.LINE_AA)
+
+            # Disegna la confidenza se siamo in ML mode e il volto è rilevato
+            if args.mode == "ml" and face_detected:
+                cv2.putText(frame_bgr, ml_confidence_str, (15, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 100, 255), 2, cv2.LINE_AA)
 
             # 2. Informazioni ed Indici (sul lato sinistro)
             if face_detected:
+                # Spostiamo tutto in basso per far spazio alla stringa di confidenza
+                y_offset = 30 if args.mode == "ml" else 0
+                
                 # EAR Corrente
                 ear_color = (0, 0, 255) if ear_mean < config.EAR_THRESHOLD else (0, 255, 0)
-                cv2.putText(frame_bgr, f"EAR (Apertura Occhi): {ear_mean:.3f} / Soglia: {config.EAR_THRESHOLD}", (15, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.55, ear_color, 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"EAR (Apertura Occhi): {ear_mean:.3f} / Soglia: {config.EAR_THRESHOLD}", (15, 75 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, ear_color, 2, cv2.LINE_AA)
 
                 # MAR Corrente
                 mar_color = (0, 140, 255) if mar_val > config.MAR_THRESHOLD else (0, 255, 0)
-                cv2.putText(frame_bgr, f"MAR (Apertura Bocca): {mar_val:.3f} / Soglia: {config.MAR_THRESHOLD}", (15, 105), cv2.FONT_HERSHEY_SIMPLEX, 0.55, mar_color, 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"MAR (Apertura Bocca): {mar_val:.3f} / Soglia: {config.MAR_THRESHOLD}", (15, 105 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, mar_color, 2, cv2.LINE_AA)
 
                 # Pose e Gaze
                 pose_color = (0, 0, 255) if is_head_distracted else (255, 255, 0)
                 gaze_color = (0, 0, 255) if gaze_vert_avg > config.GAZE_DOWN_THRESHOLD else (255, 255, 0)
-                cv2.putText(frame_bgr, f"Pitch: {pitch:.1f} | Yaw: {yaw:.1f}", (15, 135), cv2.FONT_HERSHEY_SIMPLEX, 0.5, pose_color, 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Gaze Vert: {gaze_vert_avg:.3f} | Horiz: {gaze_horiz_avg:.3f}", (15, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.5, gaze_color, 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Pitch: {pitch:.1f} | Yaw: {yaw:.1f}", (15, 135 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, pose_color, 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Gaze Vert: {gaze_vert_avg:.3f} | Horiz: {gaze_horiz_avg:.3f}", (15, 160 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, gaze_color, 1, cv2.LINE_AA)
 
                 if is_compensating:
-                    cv2.putText(frame_bgr, "[SGUARDO COMPENSATO]", (15, 185), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
+                    cv2.putText(frame_bgr, "[SGUARDO COMPENSATO]", (15, 185 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
 
                 # Contatori consecutivi
-                cv2.putText(frame_bgr, f"Frame Occhi Chiusi: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 210), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Frame Sbadigliando: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 235), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Frame Distratto: {distraction_consec_counter} / {config.DISTRACTION_CONSEC_FRAMES}", (15, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Occhi Chiusi: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 210 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Sbadigliando: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 235 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Frame Distratto: {distraction_consec_counter} / {config.DISTRACTION_CONSEC_FRAMES}", (15, 260 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
             # --- CALCOLO E TRACCIAMENTO DEI FPS REALI ---
             curr_time = time.time()
