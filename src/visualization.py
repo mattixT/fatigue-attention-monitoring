@@ -1,9 +1,8 @@
 """
-visualization.py — Modulo per la generazione di grafici accademici.
-Responsabilità:
-- Leggere i dati tramite dataset.py.
-- Produrre grafici vettoriali (o alta risoluzione) per la relazione accademica.
-- Esportare in cartella plots/.
+visualization.py — Module for generating graphs.
+- Read data using dataset.py.
+- Produce vector (or high-resolution) graphs for the paper.
+- Export to the plots/ folder.
 """
 
 import os
@@ -17,63 +16,65 @@ import pickle
 from dataset import create_dataset, load_and_preprocess_csv
 from logger import LABEL_MAP
 
-# Imposta lo stile di Seaborn per grafici più accademici ed eleganti
+# Set Seaborn style for more academic and elegant graphs
 sns.set_theme(style="whitegrid", palette="muted")
 
 def plot_class_distribution(df: pd.DataFrame, output_dir: Path):
-    """Genera un bar chart della distribuzione delle classi."""
+    """Generate a bar chart of the class distribution."""
     plt.figure(figsize=(8, 6))
     
-    # Mappiamo i numeri ai nomi
+    # Map numbers to names
     df['label_name'] = df['label'].map(LABEL_MAP)
     
     ax = sns.countplot(data=df, x='label_name', order=[LABEL_MAP[i] for i in range(4)])
-    plt.title("Distribuzione delle Classi nel Dataset (Finestre Temporali)", fontsize=14, pad=15)
-    plt.xlabel("Comportamento", fontsize=12)
-    plt.ylabel("Numero di Campioni (Finestre)", fontsize=12)
+    plt.title("Distribution of Classes in the Dataset (Time Windows)", fontsize=14, pad=15)
+    plt.xlabel("Behavior", fontsize=12)
+    plt.ylabel("Number of Samples (Windows)", fontsize=12)
     
-    # Aggiungi i numeri sopra le barre
+    # Add numbers on top of bars
     for p in ax.patches:
         ax.annotate(f'{int(p.get_height())}', (p.get_x() + p.get_width() / 2., p.get_height()),
                     ha='center', va='center', xytext=(0, 5), textcoords='offset points')
-                    
+
+    # Save the plot
     plt.tight_layout()
     plt.savefig(output_dir / "class_distribution.png", dpi=300)
     plt.close()
-    print("[GRAFICI] Salvato class_distribution.png")
+    print("[PLOTS] Saved class_distribution.png")
 
 def plot_feature_boxplots(df: pd.DataFrame, output_dir: Path):
-    """Genera boxplot per EAR_mean e MAR_mean per mostrare la separabilità."""
+    """Generate boxplots for EAR_mean and MAR_mean to show separability."""
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
     df['label_name'] = df['label'].map(LABEL_MAP)
     
-    # Plot EAR_mean_mean (media dell'EAR nella finestra)
+    # Plot EAR_mean_mean (mean EAR in the window)
     sns.boxplot(data=df, x='label_name', y='ear_mean_mean', ax=axes[0])
-    axes[0].set_title("Distribuzione EAR (Eye Aspect Ratio) per Classe", fontsize=12)
-    axes[0].set_ylabel("EAR Mean (Finestra 15 frame)")
+    axes[0].set_title("Distribution of EAR (Eye Aspect Ratio) by Class", fontsize=12)
+    axes[0].set_ylabel("EAR Mean (15 frame window)")
     axes[0].set_xlabel("")
     
-    # Plot MAR_mean_mean (media del MAR nella finestra)
+    # Plot MAR_mean_mean (mean MAR in the window)
     sns.boxplot(data=df, x='label_name', y='mar_mean', ax=axes[1])
-    axes[1].set_title("Distribuzione MAR (Mouth Aspect Ratio) per Classe", fontsize=12)
-    axes[1].set_ylabel("MAR Mean (Finestra 15 frame)")
+    axes[1].set_title("Distribution of MAR (Mouth Aspect Ratio) by Class", fontsize=12)
+    axes[1].set_ylabel("MAR Mean (15 frame window)")
     axes[1].set_xlabel("")
     
+    # Save the plot
     plt.tight_layout()
     plt.savefig(output_dir / "feature_boxplots.png", dpi=300)
     plt.close()
-    print("[GRAFICI] Salvato feature_boxplots.png")
+    print("[PLOTS] Saved feature_boxplots.png")
 
 def plot_confusion_matrix(output_dir: Path, window_size: int = 15):
-    """Carica il modello addestrato e genera la matrice di confusione sul dataset intero (o sul test set)."""
+    """Load the trained model and generate the confusion matrix on the entire dataset."""
     project_root = output_dir.parent
     model_path = project_root / 'models' / 'rf_model.pkl'
     
     if not model_path.exists():
-        print("[ERRORE] Impossibile generare matrice confusione: modello rf_model.pkl non trovato.")
+        print("[ERROR] Could not generate confusion matrix: rf_model.pkl model not found.")
         return
         
-    print("[GRAFICI] Generazione matrice di confusione in corso...")
+    print("[PLOTS] Generating confusion matrix...")
     with open(model_path, 'rb') as f:
         model = pickle.load(f)
         
@@ -91,20 +92,20 @@ def plot_confusion_matrix(output_dir: Path, window_size: int = 15):
     
     plt.figure(figsize=(8, 6))
     sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=labels, yticklabels=labels)
-    plt.title("Matrice di Confusione (Intero Dataset)", fontsize=14, pad=15)
-    plt.ylabel('Etichetta Reale')
-    plt.xlabel('Etichetta Predetta')
+    plt.title("Confusion Matrix (Full Dataset)", fontsize=14, pad=15)
+    plt.ylabel('Real Label')
+    plt.xlabel('Predicted Label')
     
+    # Save the plot
     plt.tight_layout()
     plt.savefig(output_dir / "confusion_matrix.png", dpi=300)
     plt.close()
-    print("[GRAFICI] Salvato confusion_matrix.png")
+    print("[PLOTS] Saved confusion_matrix.png")
 
 def plot_temporal_example(output_dir: Path):
     """
-    Trova un file CSV e genera un grafico temporale dell'EAR per mostrare
-    la differenza visiva tra battiti di ciglia e colpi di sonno.
-    Questo grafico è importantissimo per la tesi!
+    Find a CSV file and generate a temporal EAR graph to show
+    the visual difference between blinks and drowsiness.
     """
     project_root = output_dir.parent
     data_path = project_root / 'data'
@@ -113,52 +114,53 @@ def plot_temporal_example(output_dir: Path):
     if not csv_files:
         return
         
-    # Prendiamo il primo CSV disponibile
+    # Take the first available CSV
     df = load_and_preprocess_csv(csv_files[0])
     if 'timestamp_ms' not in df.columns or 'ear_mean' not in df.columns:
         return
         
-    # Convertiamo timestamp in secondi per leggibilità
+    # Convert timestamp to seconds for readability
     df['time_s'] = df['timestamp_ms'] / 1000.0
     
-    # Prendiamo i primi 60 secondi come esempio
+    # Take the first 60 seconds as an example
     df_sample = df[df['time_s'] <= 60.0]
     
     if df_sample.empty:
         df_sample = df
         
     plt.figure(figsize=(14, 5))
-    plt.plot(df_sample['time_s'], df_sample['ear_mean'], label='EAR Medio', color='blue', linewidth=1.5)
+    plt.plot(df_sample['time_s'], df_sample['ear_mean'], label='Mean EAR', color='blue', linewidth=1.5)
     
-    # Evidenziamo le zone di colpo di sonno (label == 1)
+    # Highlight drowsy zones (label == 1)
     drowsy_mask = df_sample['label'] == 1
     if drowsy_mask.any():
         plt.fill_between(df_sample['time_s'], 0, df_sample['ear_mean'].max(), 
-                         where=drowsy_mask, color='red', alpha=0.3, label='Colpo di Sonno (Drowsy)')
+                         where=drowsy_mask, color='red', alpha=0.3, label='Drowsy (Drowsy)')
                          
-    # Evidenziamo sbadiglio (label == 3) se presente, con il MAR
+    # Highlight yawn (label == 3) if present, with MAR
     yawn_mask = df_sample['label'] == 3
     if yawn_mask.any() and 'mar' in df_sample.columns:
         plt.plot(df_sample['time_s'], df_sample['mar'], label='MAR', color='orange', linewidth=1.5)
         plt.fill_between(df_sample['time_s'], 0, df_sample['mar'].max(), 
-                         where=yawn_mask, color='orange', alpha=0.3, label='Sbadiglio (Yawn)')
+                         where=yawn_mask, color='orange', alpha=0.3, label='Yawn (Yawn)')
                          
-    plt.axhline(y=0.20, color='r', linestyle='--', alpha=0.5, label='Soglia EAR Critica')
+    plt.axhline(y=0.20, color='r', linestyle='--', alpha=0.5, label='Critical EAR Threshold')
     
-    plt.title("Andamento Temporale di EAR e MAR (Esempio Sessione)", fontsize=14)
-    plt.xlabel("Tempo (secondi)", fontsize=12)
+    plt.title("Temporal trend of EAR and MAR (Example Session)", fontsize=14)
+    plt.xlabel("Time (seconds)", fontsize=12)
     plt.ylabel("Aspect Ratio", fontsize=12)
     plt.legend(loc="upper right")
     
+    # Save the plot
     plt.tight_layout()
     plt.savefig(output_dir / "temporal_series_example.png", dpi=300)
     plt.close()
-    print("[GRAFICI] Salvato temporal_series_example.png")
+    print("[PLOTS] Saved temporal_series_example.png")
 
 
 def generate_all_plots():
     print(f"\n========================================================")
-    print(f" AVVIO GENERAZIONE GRAFICI ACCADEMICI")
+    print(f" START GENERATION OF PLOTS")
     print(f"========================================================")
     
     project_root = Path(__file__).parent.parent
@@ -167,22 +169,22 @@ def generate_all_plots():
     
     df = create_dataset(window_size=15)
     if df.empty:
-        print("\n[ERRORE] Nessun dato trovato. Impossibile generare grafici.")
+        print("\n[ERROR] No data found. Impossible to generate plots.")
         return
         
     plot_class_distribution(df, output_dir)
     plot_feature_boxplots(df, output_dir)
     
-    # La matrice di confusione richiede che il modello sia già stato addestrato
+    # The confusion matrix requires the model to be trained beforehand
     model_path = project_root / 'models' / 'rf_model.pkl'
     if model_path.exists():
         plot_confusion_matrix(output_dir)
     else:
-        print("[GRAFICI] Salto la confusion_matrix.png (addestra prima il modello con train_model.py)")
+        print("[PLOTS] Skipping confusion_matrix.png")
         
     plot_temporal_example(output_dir)
     
-    print(f"\n[SUCCESSO] Tutti i grafici sono stati salvati nella cartella: {output_dir}")
+    print(f"\n[SUCCESS] All plots have been saved in the folder: {output_dir}")
 
 if __name__ == "__main__":
     generate_all_plots()
