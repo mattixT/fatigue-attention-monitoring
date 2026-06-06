@@ -1,4 +1,6 @@
-# rum this script to collect automatically labeled data for training. It will show instructions on screen and log the corresponding labels in the CSV.
+# This script collects automatically labeled data for training.
+# It shows instructions on screen and logs the corresponding labels in the CSV file.
+# The CSV file is later used to train the model.
 import sys
 import cv2
 import time
@@ -12,55 +14,42 @@ from detector import FaceMeshDetector
 from logger import SessionLogger
 
 # =============================================================================
-# SCALETTA DEL TELEPROMPTER (Durata, Label_ID, Testo a schermo)
-# Label: 0=Normal, 1=Drowsy, 2=Distracted, 3=Yawn
+# TELEPROMPTER TIMELINE (Duration, Label_ID, Text on screen)
+# Labels: 0=Normal, 1=Drowsy, 2=Distracted, 3=Yawn
 # =============================================================================
 TIMELINE = [
-    (5.0,  0, "PREPARATI..."),
-    (10.0, 0, "GUIDA NORMALE"),
+    (5.0,  0, "GET READY..."),
+    (10.0, 0, "NORMAL DRIVING"),
     
-    (4.0,  3, "SBADIGLIA ORA!"),
-    (5.0,  0, "GUIDA NORMALE"),
-    (4.0,  3, "SBADIGLIA ORA!"),
-    (5.0,  0, "GUIDA NORMALE"),
+    (4.0,  3, "YAWN NOW!"),
+    (5.0,  0, "NORMAL DRIVING"),
+    (4.0,  3, "YAWN NOW!"),
+    (5.0,  0, "NORMAL DRIVING"),
 
-    (3.0,  1, "COLPO DI SONNO (CHIUDI)!"),
-    (5.0,  0, "GUIDA NORMALE"),
-    (3.0,  1, "COLPO DI SONNO (CHIUDI)!"),
-    (5.0,  0, "GUIDA NORMALE"),
+    (3.0,  1, "SLEEP ATTACK (CLOSE EYES)!"),
+    (5.0,  0, "NORMAL DRIVING"),
+    (3.0,  1, "SLEEP ATTACK (CLOSE EYES)!"),
+    (5.0,  0, "NORMAL DRIVING"),
 
-    (5.0,  2, "DISTRAZIONE (CELLULARE)!"),
-    (5.0,  0, "GUIDA NORMALE"),
-    (5.0,  2, "DISTRAZIONE (LATO)!"),
+    (5.0,  2, "DISTRACTION (PHONE)!"),
+    (5.0,  0, "NORMAL DRIVING"),
+    (5.0,  2, "DISTRACTION (LOOKING AT SIDEWAYS)!"),
     
-    (3.0,  0, "FINE RACCOLTA DATI!")
+    (3.0,  0, "END OF DATA COLLECTION!")
 ]
 
 
 def _label_text(label: int) -> str:
     return {
-        0: "GUIDA NORMALE",
-        1: "COLPO DI SONNO (CHIUDI)!",
-        2: "DISTRAZIONE (CELLULARE)!",
-        3: "SBADIGLIA ORA!",
+        0: "NORMAL DRIVING",
+        1: "SLEEP ATTACK (CLOSE EYES)!",
+        2: "DISTRACTION (PHONE)!",
+        3: "YAWN NOW!",
     }.get(label, "")
 
 
 def build_balanced_timeline(samples_per_label: int = 5, event_duration: float = 4.0, normal_duration: float = 5.0, shuffle_order: bool = False) -> list:
-    """Costruisce una timeline bilanciata che alterna eventi per ogni label.
-
-    Structure:
-      PREP (5s normal)
-      for r in range(samples_per_label):
-          optionally shuffle labels
-          for label in labels_to_balance (1,2,3):
-              event (event_duration, label)
-              normal (normal_duration, 0)
-      END (3s normal)
-
-    Returns list of (duration, label, text) tuples.
-    """
-    timeline = [(5.0, 0, "PREPARATI...")]
+    timeline = [(5.0, 0, "GET READY...")]
     labels = [1, 2, 3]
     for r in range(samples_per_label):
         order = labels.copy()
@@ -69,26 +58,24 @@ def build_balanced_timeline(samples_per_label: int = 5, event_duration: float = 
         for lbl in order:
             timeline.append((event_duration, lbl, _label_text(lbl)))
             timeline.append((normal_duration, 0, _label_text(0)))
-    timeline.append((3.0, 0, "FINE RACCOLTA DATI!"))
+    timeline.append((3.0, 0, "END OF DATA COLLECTION!"))
     return timeline
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Auto Collector — teleprompter bilanciato per raccolta dati")
-    parser.add_argument("--samples-per-label", type=int, default=0, help="Numero di ripetizioni per ciascuna label (0 = usa TIMELINE hardcoded)")
-    parser.add_argument("--event-duration", type=float, default=4.0, help="Durata (s) di ciascun evento (es. sbadiglio)")
-    parser.add_argument("--normal-duration", type=float, default=5.0, help="Durata (s) dei segmenti 'normal' tra eventi")
-    parser.add_argument("--shuffle", action="store_true", help="Mescola l'ordine delle label per ogni ripetizione")
-    parser.add_argument("--skip-missing", action="store_true", help="Saltare (non loggare) i frame in cui il volto non viene rilevato")
-    parser.add_argument("--min-frames-per-event", type=int, default=12, help="Numero minimo di frame con volto rilevato da acquisire per ogni evento (se possibile)")
-    parser.add_argument("--max-extension-multiplier", type=float, default=2.0, help="Quando si estende un evento per raggiungere min-frames, massimo moltiplicatore della durata (es. 2.0 = doppio)")
+    parser = argparse.ArgumentParser(description="Auto Collector — balanced teleprompter for data collection")
+    parser.add_argument("--samples-per-label", type=int, default=0, help="Number of repetitions for each label (0 = uses hardcoded TIMELINE)")
+    parser.add_argument("--event-duration", type=float, default=4.0, help="Duration (s) of each event (eg. yawn)")
+    parser.add_argument("--normal-duration", type=float, default=5.0, help="Duration (s) of 'normal' segments between events")
+    parser.add_argument("--shuffle", action="store_true", help="Shuffle the order of labels for each repetition")
+    parser.add_argument("--skip-missing", action="store_true", help="Skip (do not log) frames where the face is not detected")
     return parser.parse_args()
 
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
     cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
-        print("[ERRORE] Impossibile aprire la webcam.")
+        print("[ERROR] Could not open webcam.")
         sys.exit(1)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
@@ -109,29 +96,28 @@ def release_resources(cap: cv2.VideoCapture, detector: FaceMeshDetector) -> None
 
 
 def draw_centered_text(img, text, font=cv2.FONT_HERSHEY_DUPLEX, scale=1.0, thickness=2, color=(0, 0, 255)):
-    # Calcola la dimensione del testo per centrarlo nello schermo
+    # Calculate text size for centering
     text_size = cv2.getTextSize(text, font, scale, thickness)[0]
     text_x = (img.shape[1] - text_size[0]) // 2
     text_y = (img.shape[0] + text_size[1]) // 2
     
-    # Aggiungi un contorno nero per renderlo leggibile
     cv2.putText(img, text, (text_x, text_y), font, scale, (0, 0, 0), thickness + 3, cv2.LINE_AA)
     cv2.putText(img, text, (text_x, text_y), font, scale, color, thickness, cv2.LINE_AA)
 
 
 def main() -> None:
     print("==========================================================")
-    print(" AUTO-COLLECTOR TELEPROMPTER AVVIATO")
-    print(" Mettiti in posizione e segui le istruzioni a schermo!")
+    print(" AUTO-COLLECTOR TELEPROMPTER STARTED")
+    print(" Get in position and follow the instructions on screen!")
     print("==========================================================")
 
     cap = initialize_camera(config.CAMERA_INDEX, config.FRAME_WIDTH, config.FRAME_HEIGHT, config.FRAME_RATE_TARGET)
     detector = FaceMeshDetector(static_image_mode=False, max_num_faces=1, refine_landmarks=True)
     
-    # Inizializziamo il logger. Non blocchiamo la label perché lo script la cambierà.
+    # Initialize the logger. We don't lock the label because the script will change it.
     session_logger = SessionLogger(label_override=None)
 
-    # Verifichiamo argomenti CLI per timeline bilanciata
+    # Verify CLI arguments for balanced timeline
     args = parse_args()
     if args.samples_per_label and args.samples_per_label > 0:
         timeline = build_balanced_timeline(samples_per_label=args.samples_per_label,
@@ -141,10 +127,10 @@ def main() -> None:
     else:
         timeline = TIMELINE
 
-    # Calcoliamo la durata totale della timeline
+    # Calculate total timeline duration
     total_duration = sum([item[0] for item in timeline])
     
-    # Inizializziamo i contatori come nel main.py originale (necessari per il logging, anche se qui non suonano allarmi)
+    # Initialize counters as in main.py original (needed for logging, even if no alarms sound here)
     ear_consec_counter = 0
     mar_consec_counter = 0
     distraction_consec_counter = 0
@@ -152,14 +138,13 @@ def main() -> None:
     yawn_alarm_active = False
     distraction_alarm_active = False
 
-    print("[INFO] Premi il tasto 'q' per uscire anticipatamente.")
-    args = parse_args()
+    print("[INFO] Press 'q' to exit early.")
 
     # Counters for summary
     frames_logged_per_label = {0:0,1:0,2:0,3:0}
     frames_skipped_missing = 0
     
-    # Avvia il timer
+    # Start timer
     start_time = time.time()
 
     try:
@@ -172,7 +157,7 @@ def main() -> None:
             landmarks = detector.get_landmarks(frame_rgb=frame_rgb, width=config.FRAME_WIDTH, height=config.FRAME_HEIGHT)
             face_detected = landmarks is not None
 
-            # Calcolo feature di base per il log
+            # Base feature calculation for the log
             ear_left = ear_right = ear_mean = mar_val = roll = pitch = yaw = 0.0
             gaze_vert_avg = gaze_horiz_avg = 0.5
             
@@ -182,14 +167,14 @@ def main() -> None:
                 roll, pitch, yaw = detector.compute_head_pose(landmarks, config.FRAME_WIDTH, config.FRAME_HEIGHT)
                 gaze_vert_avg, gaze_horiz_avg = detector.compute_gaze(landmarks)
 
-            # --- LOGICA TELEPROMPTER ---
+            # --- TELEPROMPTER LOGIC ---
             elapsed_time = time.time() - start_time
             
             current_label = 0
             instruction_text = ""
             time_accumulator = 0.0
             
-            # Trova in quale step ci troviamo
+            # Find which step we are in
             step_found = False
             for duration, label, text in timeline:
                 time_accumulator += duration
@@ -197,23 +182,23 @@ def main() -> None:
                     current_label = label
                     instruction_text = text
                     step_found = True
-                    # Disegna la progress bar dello step corrente
+                    # Draw the current step progress bar
                     step_progress = 1.0 - ((time_accumulator - elapsed_time) / duration)
                     cv2.rectangle(frame_bgr, (0, config.FRAME_HEIGHT - 10), (int(config.FRAME_WIDTH * step_progress), config.FRAME_HEIGHT), (0, 255, 0), -1)
                     break
             
             if not step_found:
-                print("\n[INFO] Scaletta terminata! Raccolta dati completata.")
+                print("\n[INFO] Timeline completed! Data collection finished.")
                 break
 
-            # Imposta la label automaticamente nel logger
+            # Set label automatically in logger
             session_logger.set_label(current_label)
 
-            # --- LOGICA GEOMETRICA (APPROCCIO 1) ---
-            # Calcoliamo la risposta dell'Approccio Geometrico in tempo reale
-            # per salvarla nel CSV e poterla poi confrontare con il ML.
+            # --- GEOMETRIC APPROACH (APPROACH 1) ---
+            # Calculate the response of the Geometric Approach in real time
+            # to save it in the CSV and be able to compare it with the ML.
             if face_detected:
-                # Fatica
+                # Fatigue
                 if ear_mean < config.EAR_THRESHOLD:
                     ear_consec_counter += 1
                     if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
@@ -222,7 +207,7 @@ def main() -> None:
                     ear_consec_counter = 0
                     fatigue_alarm_active = False
 
-                # Sbadiglio
+                # Yawn
                 if mar_val > config.MAR_THRESHOLD:
                     mar_consec_counter += 1
                     if mar_consec_counter >= config.MAR_CONSEC_FRAMES:
@@ -231,7 +216,7 @@ def main() -> None:
                     mar_consec_counter = 0
                     yawn_alarm_active = False
 
-                # Distrazione
+                # Distraction
                 is_head_distracted = (abs(yaw) > config.YAW_THRESHOLD or abs(roll) > config.ROLL_THRESHOLD or pitch < config.PITCH_THRESHOLD)
                 is_compensating = False
                 if yaw > config.YAW_THRESHOLD and gaze_horiz_avg < 0.25: is_compensating = True
@@ -255,15 +240,15 @@ def main() -> None:
                 yawn_alarm_active = False
                 distraction_alarm_active = False
 
-            # Disegna l'istruzione GIGANTE al centro dello schermo
+            # Draw the GIANT instruction in the center of the screen
             color = (0, 255, 0) if current_label == 0 else (0, 0, 255)
             draw_centered_text(frame_bgr, instruction_text, scale=1.2, color=color)
 
-            # Timer globale in alto a sinistra
+            # Global timer in the top left
             cv2.putText(frame_bgr, f"Tempo: {elapsed_time:.1f} / {total_duration:.1f} s", (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
             cv2.putText(frame_bgr, f"REC Label: {current_label}", (15, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
 
-            # Mostra il frame
+            # Show frame
             cv2.imshow("Auto-Collector Teleprompter", frame_bgr)
 
             # --- LOGGING ---
@@ -331,7 +316,6 @@ def main() -> None:
             # If current event elapsed >= base duration but we haven't collected
             # min frames yet, and we haven't exceeded extension limit, then
             # artificially extend by sleeping a small amount and continuing.
-            # Note: extension is frame-based; we don't edit timeline but stall.
             min_needed = args.min_frames_per_event
             if active_step_elapsed >= duration:
                 # event nominally finished — check collected
@@ -342,13 +326,9 @@ def main() -> None:
                     if elapsed_since_start < event_state['extension_limit']:
                         # sleep a tiny bit to allow more frames (non-blocking for UI)
                         time.sleep(0.05)
-                        # do not advance timeline: emulate by subtracting small amount from start_time
-                        # (so elapsed_time calculation keeps us in this step)
                         main._event_state[active_step_idx]['start_time'] -= 0.05
-                        # continue loop without advancing to next timeline step
                         continue
                     else:
-                        # cannot extend further; we accept fewer frames and move on
                         pass
 
             key = cv2.waitKey(1) & 0xFF
