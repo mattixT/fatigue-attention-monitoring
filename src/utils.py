@@ -1,12 +1,12 @@
 # =============================================================================
-# utils.py — Utility di Supporto Cross-Platform e Gestione Risorse
+# utils.py — Cross-Platform Support Utilities and Resource Management
 # =============================================================================
-# Questo modulo fornisce funzioni di utilità generali per l'applicazione,
-# concentrandosi sulla compatibilità cross-platform (Windows / macOS) e
-# sulla gestione efficiente delle risorse di sistema.
+# Provides general-purpose utilities for the application, focusing on
+# cross-platform compatibility (Windows / macOS) and efficient resource
+# management.
 #
-# Logica di Allarme: viene gestita in modo asincrono tramite Thread per
-# evitare blocchi nel thread di rendering video (OpenCV).
+# Alarm Logic: handled asynchronously via threading to prevent blocking
+# the main OpenCV video rendering loop.
 # =============================================================================
 
 import sys
@@ -15,47 +15,48 @@ import subprocess
 import threading
 from pathlib import Path
 
-# --- Variabili Globali e Lock per la Gestione dei Thread ---
+# --- Global Variables and Locks for Thread Management ---
 
-# Un Lock garantisce la sincronizzazione sicura delle variabili condivise tra thread.
-# Impedisce che più thread modifichino contemporaneamente lo stato dell'allarme.
+# A lock ensures safe synchronization of shared variables between threads.
+# Prevents multiple threads from writing to or reading the alarm state concurrently.
 _alarm_lock = threading.Lock()
 
-# Flag booleano per verificare se un thread di riproduzione audio è attualmente attivo.
-# Evita di accumulare ed eseguire allarmi sovrapposti in parallelo, che provocherebbero
-# rallentamenti del sistema e rumori sgradevoli e cacofonici.
+# Boolean flag indicating whether an audio playback thread is currently active.
+# Prevents overlapping or stacking multiple audio playbacks in parallel,
+# which would consume system resources and cause unpleasant, distorted sound.
 _alarm_active = False
 
 
 def _play_sound_sync(frequency: int, duration_ms: int) -> None:
     """
-    Funzione ausiliaria sincrona eseguita all'interno di un thread separato.
-    Intercetta il sistema operativo a runtime ed esegue il comando audio nativo.
+    Synchronous helper function executed within a separate background thread.
+
+    Detects the host operating system at runtime and executes the native audio command.
 
     Args:
-        frequency (int): Frequenza del beep acustico in Hz (usata su Windows).
-        duration_ms (int): Durata del beep in millisecondi (usata su Windows).
+        frequency (int): Beep audio frequency in Hz (used on Windows).
+        duration_ms (int): Beep duration in milliseconds (used on Windows).
 
-    Scopo Accademico:
-        Dimostrare come aggirare le limitazioni hardware dei singoli sistemi operativi
-        in modo pulito e trasparente per l'utente, isolando la logica di runtime.
+    Academic purpose:
+        Demonstrates how to handle system-level hardware differences across operating
+        systems (cross-platform abstractions) cleanly, isolating runtime OS-specific code.
     """
     global _alarm_active
     
-    # Rilevamento in tempo reale del sistema operativo host
+    # Detect host operating system in real-time
     current_os = platform.system().lower()
 
     try:
         if "windows" in current_os:
-            # Su Windows usiamo la libreria standard winsound.
-            # winsound.Beep è sincrono e blocca il thread corrente per 'duration_ms'.
+            # On Windows, use the native winsound library.
+            # winsound.Beep is synchronous and blocks the current thread for 'duration_ms'.
             import winsound
             winsound.Beep(frequency, duration_ms)
             
         elif "darwin" in current_os:
-            # Su macOS (Apple Silicon/Intel) eseguiamo l'utilità di sistema 'afplay'.
-            # Riproduciamo un suono standard ad alta frequenza e udibilità.
-            # L'input standard e gli errori vengono rediretti a DEVNULL per mantenere la console pulita.
+            # On macOS (Intel or Apple Silicon), execute the native 'afplay' utility.
+            # Plays a standard system alert sound with high audibility.
+            # Standard output and standard error are redirected to DEVNULL to keep the console clean.
             subprocess.run(
                 ["afplay", "/System/Library/Sounds/Ping.aiff"],
                 stdout=subprocess.DEVNULL,
@@ -63,62 +64,59 @@ def _play_sound_sync(frequency: int, duration_ms: int) -> None:
             )
             
         else:
-            # Su Linux o altri sistemi POSIX usiamo il carattere ASCII Bell '\a'.
-            # Scrive il carattere speciale che stimola la notifica sonora del terminale.
+            # On Linux or other POSIX systems, fallback to the ASCII Bell character '\a'.
+            # Writing this special character triggers the terminal's default buzzer.
             sys.stdout.write('\a')
             sys.stdout.flush()
             
     except Exception as e:
-        # Se qualcosa fallisce (es. privilegi, audio disattivato), usiamo il Bell standard
+        # Fallback to standard terminal buzzer if the native system audio call fails
         sys.stdout.write('\a')
         sys.stdout.flush()
         
     finally:
-        # Quando il suono termina (sincronamente), rilasciamo il lock
-        # impostando il flag di allarme attivo nuovamente su False.
+        # Release the lock and reset the active flag when playback completes synchronously.
         with _alarm_lock:
             _alarm_active = False
 
 
 def play_alarm_sound(frequency: int = 2000, duration_ms: int = 300) -> None:
     """
-    Avvia la riproduzione asincrona di un allarme acustico in background.
+    Starts asynchronous playback of an audio alert in a background thread.
 
-    La funzione controlla se un allarme è già in corso di riproduzione.
-    Se sì, ignora la richiesta per non intasare la coda di sistema.
-    Se no, istanzia e avvia un Thread "daemon" dedicato alla riproduzione acustica,
-    garantendo che il loop video principale di OpenCV rimanga fluido (>25 FPS).
+    Verifies whether an alarm is already playing. If active, the new request
+    is discarded to prevent stacking. If inactive, instantiates and starts a
+    dedicated "daemon" thread for the audio beep, ensuring that the main OpenCV
+    rendering loop stays fluid (>25 FPS).
 
     Args:
-        frequency (int): Frequenza del beep in Hz. default = 2000 Hz.
-        duration_ms (int): Durata del beep in ms. default = 300 ms.
+        frequency (int): Beep frequency in Hz. Default is 2000 Hz.
+        duration_ms (int): Beep duration in milliseconds. Default is 300 ms.
 
-    Returns:
-        None
-
-    Scopo Accademico:
-        Spiegare e dimostrare l'utilità del multithreading nei sistemi Real-Time.
-        In assenza di threading, un'interruzione di 300ms a ogni frame ridurrebbe
-        il frame rate effettivo a soli 3 FPS, invalidando l'efficacia del monitoraggio.
+    Academic purpose:
+        Demonstrates the utility and necessity of multithreading in real-time systems.
+        Without threading, blocking the execution for 300 ms on every frame would
+        drop the frame rate to around 3 FPS, rendering real-time safety monitoring useless.
     """
     global _alarm_active
 
-    # Sezione critica protetta da Lock: controlliamo e settiamo il flag
+    # Thread-safe critical section: check and update active flag
     with _alarm_lock:
         if _alarm_active:
-            # Un allarme sta già suonando, non ne creiamo un altro
+            # An alarm is already playing; discard the new request
             return
-        # Impostiamo il flag per bloccare altre chiamate concorrenti
+        # Set the flag to block concurrent playbacks
         _alarm_active = True
 
-    # Creiamo un thread asincrono separato per riprodurre il suono in background.
-    # Il parametro daemon=True garantisce che, se l'utente chiude l'app principale,
-    # il thread dell'allarme venga arrestato immediatamente senza bloccare la terminazione del processo.
+    # Create a separate thread to handle audio output in the background.
+    # Setting daemon=True ensures that if the main process is closed,
+    # the background audio threads are terminated immediately by the OS.
     alarm_thread = threading.Thread(
         target=_play_sound_sync,
         args=(frequency, duration_ms),
         daemon=True
     )
     
-    # Avviamo l'esecuzione asincrona
+    # Start execution asynchronously
     alarm_thread.start()
+
