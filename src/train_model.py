@@ -14,22 +14,11 @@ from logger import LABEL_MAP
 def train_and_evaluate(window_size: int = 15):
     """
     Runs the complete model training and evaluation pipeline.
-
     Loads the dataset generated from the temporal window features, splits
     it into train/test sets using stratification, trains a Random Forest
     classifier, prints classification reports, and saves the trained model.
-
     Args:
         window_size (int): Temporal window size (number of frames) to aggregate.
-
-    Returns:
-        None
-
-    Academic purpose:
-        Demonstrates the machine learning approach (Approach 2) for classifying
-        temporal patterns in driving behaviour, highlighting how sequence-based
-        classification helps suppress brief physiological spikes (like natural
-        blinks) and reduces false alarms compared to static thresholds.
     """
     print(f"\n========================================================")
     print(f" STARTING TRAINING PIPELINE (Window Size: {window_size})")

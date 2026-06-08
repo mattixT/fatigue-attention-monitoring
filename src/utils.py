@@ -9,28 +9,19 @@ from pathlib import Path
 # --- Global Variables and Locks for Thread Management ---
 
 # A lock ensures safe synchronization of shared variables between threads.
-# Prevents multiple threads from writing to or reading the alarm state concurrently.
 _alarm_lock = threading.Lock()
 
 # Boolean flag indicating whether an audio playback thread is currently active.
-# Prevents overlapping or stacking multiple audio playbacks in parallel,
-# which would consume system resources and cause unpleasant, distorted sound.
 _alarm_active = False
 
 
 def _play_sound_sync(frequency: int, duration_ms: int) -> None:
     """
     Synchronous helper function executed within a separate background thread.
-
     Detects the host operating system at runtime and executes the native audio command.
-
     Args:
         frequency (int): Beep audio frequency in Hz (used on Windows).
         duration_ms (int): Beep duration in milliseconds (used on Windows).
-
-    Academic purpose:
-        Demonstrates how to handle system-level hardware differences across operating
-        systems (cross-platform abstractions) cleanly, isolating runtime OS-specific code.
     """
     global _alarm_active
     
@@ -74,20 +65,13 @@ def _play_sound_sync(frequency: int, duration_ms: int) -> None:
 def play_alarm_sound(frequency: int = 2000, duration_ms: int = 300) -> None:
     """
     Starts asynchronous playback of an audio alert in a background thread.
-
     Verifies whether an alarm is already playing. If active, the new request
     is discarded to prevent stacking. If inactive, instantiates and starts a
     dedicated "daemon" thread for the audio beep, ensuring that the main OpenCV
     rendering loop stays fluid (>25 FPS).
-
     Args:
         frequency (int): Beep frequency in Hz. Default is 2000 Hz.
         duration_ms (int): Beep duration in milliseconds. Default is 300 ms.
-
-    Academic purpose:
-        Demonstrates the utility and necessity of multithreading in real-time systems.
-        Without threading, blocking the execution for 300 ms on every frame would
-        drop the frame rate to around 3 FPS, rendering real-time safety monitoring useless.
     """
     global _alarm_active
 

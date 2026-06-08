@@ -29,38 +29,20 @@ import pickle
 import pandas as pd
 from collections import deque
 from pathlib import Path
-
-# Centralised project configuration
 import config
-
-# Cross-platform utilities (e.g. async audio alarm)
 from utils import play_alarm_sound
-
-# MediaPipe-based face detector
 from detector import FaceMeshDetector
-
-# Module D logger is used in auto_collector.py, not here.
-# from logger import SessionLogger, LABEL_MAP, LABEL_NAME_TO_ID
-
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
     """
     Opens and configures the webcam via OpenCV.
-
     Sets the desired resolution and frame rate, then verifies the device
     opened successfully before returning the capture object.
-
     Args:
         camera_index (int): Webcam index (0 = first available).
         width (int): Desired frame width in pixels.
         height (int): Desired frame height in pixels.
         fps (int): Target frames per second.
-
-    Returns:
-        cv2.VideoCapture: Opened and configured VideoCapture object.
-
-    Raises:
-        SystemExit: Exits if the webcam cannot be opened.
     """
     cap = cv2.VideoCapture(camera_index)
 
@@ -94,18 +76,9 @@ def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> c
 def preprocess_frame(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Pre-processes a single BGR frame from OpenCV.
-
     Performs two operations:
       1. Resize to the target resolution defined in config.py.
       2. Convert colour space from BGR (OpenCV) to RGB (MediaPipe).
-
-    Returns both versions: BGR for OpenCV drawing and RGB for MediaPipe inference.
-
-    Args:
-        frame (np.ndarray): Raw BGR frame from VideoCapture, shape (H, W, 3).
-
-    Returns:
-        tuple[np.ndarray, np.ndarray]: (frame_bgr, frame_rgb).
     """
     # Resize to the configured resolution using AREA interpolation.
     frame_bgr = cv2.resize(
@@ -123,7 +96,6 @@ def preprocess_frame(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def release_resources(cap: cv2.VideoCapture, detector: FaceMeshDetector) -> None:
     """
     Releases the webcam, MediaPipe resources, and closes all OpenCV windows.
-
     Args:
         cap (cv2.VideoCapture): VideoCapture object to release.
         detector (FaceMeshDetector): MediaPipe detector instance to close.
@@ -155,7 +127,6 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     """
     Main monitoring loop.
-
     Coordinates the unified pipeline of Modules A, B and C:
       1. Parse command-line arguments (--mode cv or ml).
       2. Initialise the webcam (Module A) and FaceMeshDetector (Module B).
@@ -291,12 +262,9 @@ def main() -> None:
                 else:
                     distraction_consec_counter = max(0, distraction_consec_counter - 2)
 
-
                 # --- ALARM LOGIC ---
                 if args.mode == "cv":
-                    # =========================================================================
                     # GEOMETRIC APPROACH WITH TEMPORAL WINDOW (fixed thresholds)
-                    # =========================================================================
                     
                     if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
                         fatigue_alarm_active = True
@@ -317,9 +285,7 @@ def main() -> None:
                         distraction_alarm_active = False
 
                 else:
-                    # =========================================================================
                     # MACHINE LEARNING APPROACH (Random Forest on temporal buffer)
-                    # =========================================================================
                     current_features = {
                         'ear_mean': ear_mean,
                         'mar': mar_val,
@@ -392,8 +358,6 @@ def main() -> None:
                 yawn_alarm_active = False
                 distraction_alarm_active = False
 
-            # --- UI RENDERING ---
-
             # Status line (top left)
             mode_prefix = "[ML] " if args.mode == "ml" else "[CV] "
             if not face_detected:
@@ -443,7 +407,7 @@ def main() -> None:
             fps_display = 1.0 / (curr_time - prev_time + 1e-6)
             prev_time = curr_time
 
-            # Show actual FPS in the bottom-left corner.
+            # Show actual FPS in the bottom-left corner
             cv2.putText(
                 frame_bgr,
                 f"FPS: {fps_display:.1f}",
@@ -452,12 +416,8 @@ def main() -> None:
                 0.4, (150, 150, 150), 1, cv2.LINE_AA
             )
 
-            # Display the frame.
+            # Display the frame
             cv2.imshow("Driver Fatigue & Attention Monitoring - AI LAB", frame_bgr)
-
-            # --- KEYBOARD HANDLING ---
-            # waitKey(1) returns the ASCII code of the pressed key.
-            # Mask with 0xFF for 64-bit system compatibility.
             key = cv2.waitKey(1) & 0xFF
 
             # 'q' — clean exit
@@ -470,7 +430,6 @@ def main() -> None:
 
     finally:
         release_resources(cap, detector)
-
 
 if __name__ == "__main__":
     main()

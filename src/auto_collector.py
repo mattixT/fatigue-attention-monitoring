@@ -14,10 +14,9 @@ from utils import play_alarm_sound
 from detector import FaceMeshDetector
 from logger import SessionLogger
 
-# =============================================================================
 # TELEPROMPTER TIMELINE (Duration, Label_ID, Text on screen)
 # Labels: 0=Normal, 1=Drowsy, 2=Distracted, 3=Yawn
-# =============================================================================
+
 TIMELINE = [
     (5.0,  0, "GET READY..."),
     (10.0, 0, "NORMAL DRIVING"),
@@ -39,8 +38,12 @@ TIMELINE = [
     (3.0,  0, "END OF DATA COLLECTION!")
 ]
 
-
-def _label_text(label: int) -> str:
+def _label_text(label: int) -> str: 
+    """
+     Helper function to get the instruction text for a given label ID.
+     Args:
+         label (int): The label ID for which to retrieve the instruction text.
+    """
     return {
         0: "NORMAL DRIVING",
         1: "SLEEP ATTACK (CLOSE EYES)!",
@@ -48,8 +51,14 @@ def _label_text(label: int) -> str:
         3: "YAWN NOW!",
     }.get(label, "")
 
-
 def build_balanced_timeline(samples_per_label: int = 5, event_duration: float = 4.0, normal_duration: float = 5.0, shuffle_order: bool = False) -> list:
+    """ Builds a balanced timeline for data collection based on the specified parameters.
+     Args:
+         samples_per_label (int): Number of repetitions for each label (1, 2, 3).
+         event_duration (float): Duration in seconds for each event segment.
+         normal_duration (float): Duration in seconds for the 'normal' segments between events.
+         shuffle_order (bool): Whether to shuffle the order of labels for each repetition.
+    """
     timeline = [(5.0, 0, "GET READY...")]
     labels = [1, 2, 3]
     for r in range(samples_per_label):
@@ -62,7 +71,6 @@ def build_balanced_timeline(samples_per_label: int = 5, event_duration: float = 
     timeline.append((3.0, 0, "END OF DATA COLLECTION!"))
     return timeline
 
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Auto Collector — balanced teleprompter for data collection")
     parser.add_argument("--samples-per-label", type=int, default=0, help="Number of repetitions for each label (0 = uses hardcoded TIMELINE)")
@@ -72,8 +80,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-missing", action="store_true", help="Skip (do not log) frames where the face is not detected")
     return parser.parse_args()
 
-
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
+    """ Initializes the webcam with the specified parameters and returns the VideoCapture object."""
     cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
         print("[ERROR] Could not open webcam.")
@@ -83,18 +91,20 @@ def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> c
     cap.set(cv2.CAP_PROP_FPS, fps)
     return cap
 
-
 def preprocess_frame(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """ Resizes the frame to the target dimensions and converts it from BGR to RGB color space.
+    Args:
+        frame (np.ndarray): The original frame captured from the webcam in BGR format.
+    """
     frame_bgr = cv2.resize(frame, (config.FRAME_WIDTH, config.FRAME_HEIGHT), interpolation=cv2.INTER_AREA)
     frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
     return frame_bgr, frame_rgb
 
-
 def release_resources(cap: cv2.VideoCapture, detector: FaceMeshDetector) -> None:
+    """ Releases the webcam and closes any OpenCV windows."""
     cap.release()
     detector.close()
     cv2.destroyAllWindows()
-
 
 def draw_centered_text(img, text, font=cv2.FONT_HERSHEY_DUPLEX, scale=1.0, thickness=2, color=(0, 0, 255)):
     # Calculate text size for centering
@@ -104,7 +114,6 @@ def draw_centered_text(img, text, font=cv2.FONT_HERSHEY_DUPLEX, scale=1.0, thick
     
     cv2.putText(img, text, (text_x, text_y), font, scale, (0, 0, 0), thickness + 3, cv2.LINE_AA)
     cv2.putText(img, text, (text_x, text_y), font, scale, color, thickness, cv2.LINE_AA)
-
 
 def main() -> None:
     print("==========================================================")
@@ -253,14 +262,6 @@ def main() -> None:
             cv2.imshow("Auto-Collector Teleprompter", frame_bgr)
 
             # --- LOGGING ---
-            # Enforce per-event minimum frames with face detected
-            # We track the start time of the current event and how many frames
-            # with face_detected we've logged for it. If an event ends before
-            # reaching args.min_frames_per_event, we'll allow extending it up to
-            # args.max_extension_multiplier * event_duration.
-            # For simplicity, extension is done by effectively pausing the
-            # timeline advancement (we don't change timeline array here).
-
             # Compute which timeline step we are in (recompute index and step info)
             # We'll find the active step index and the elapsed within it.
             t_acc = 0.0

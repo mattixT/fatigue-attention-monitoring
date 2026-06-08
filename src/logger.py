@@ -1,32 +1,20 @@
-# =============================================================================
-# logger.py — Module D: Data Logging and Collection for ML Training
-# =============================================================================
-# Implements the data recording system for the experimental study on
-# reducing false positives.
-#
-# Responsibilities:
-#   1. Create a uniquely named CSV file for each recording session.
-#   2. Write one data row per processed frame (all metrics).
-#   3. Support real-time manual labelling via keyboard input.
-#   4. Print a summary of statistics at the end of each session.
-#
-# The generated CSV files are used to:
-#   a) Plot analysis charts with matplotlib (final report).
-#   b) Train the Random Forest classifier in Module C – Approach 2.
-#
-# CSV format: one row = one frame = one training sample.
-#
-# Session modes:
-#   - FULL session: started without label_override. The user switches labels
-#     manually by pressing 0/1/2/3 during recording.
-#     File name: session_YYYYMMDD_HHMMSS.csv
-#   - MONO-LABEL mini-session: started with label_override. The label is
-#     fixed for the entire session and cannot be changed via keyboard.
-#     Ideal for quickly collecting samples of a single behaviour.
-#     File name: session_YYYYMMDD_HHMMSS_<label_name>.csv
-#
-# Compatibility: macOS and Windows (uses pathlib.Path for all paths).
-# =============================================================================
+"""
+logger.py — Module D: Data Logging and Collection for ML Training
+Implements the data recording system for the experimental study on
+reducing false positives
+1. Create a uniquely named CSV file for each recording session.
+2. Write one data row per processed frame (all metrics).
+3. Support real-time manual labelling via keyboard input.
+4. Print a summary of statistics at the end of each session.
+Session modes:
+- FULL session: started without label_override. The user switches labels
+    manually by pressing 0/1/2/3 during recording.
+    File name: session_YYYYMMDD_HHMMSS.csv
+- MONO-LABEL mini-session: started with label_override. The label is
+    fixed for the entire session and cannot be changed via keyboard.
+    Ideal for quickly collecting samples of a single behaviour.
+    File name: session_YYYYMMDD_HHMMSS_<label_name>.csv
+ """
 
 import csv
 import time
@@ -35,11 +23,6 @@ from datetime import datetime
 from typing import Optional
 
 import config
-
-
-# =============================================================================
-# Constants: Labels and CSV Columns
-# =============================================================================
 
 # Maps numeric label IDs to their text names.
 # Keys 0-3 let the user switch scenario without stopping the video loop.
@@ -51,11 +34,9 @@ LABEL_MAP: dict[int, str] = {
 }
 
 # Reverse map: text name → numeric ID.
-# Used to convert the --label command-line argument (e.g. "drowsy" → 1).
 LABEL_NAME_TO_ID: dict[str, int] = {v: k for k, v in LABEL_MAP.items()}
 
 # CSV column names in write order.
-# Each column is a feature in the training vector for Module C-2.
 CSV_COLUMNS: list[str] = [
     # --- Session metadata ---
     "timestamp_ms",        # Time elapsed since session start (ms)
@@ -98,77 +79,24 @@ CSV_COLUMNS += [
     "distraction_alarm_count",
 ]
 
-
-# =============================================================================
-# Main Class: SessionLogger
-# =============================================================================
-
 class SessionLogger:
     """
     Data recording session manager for Module D.
-
-    Creates a unique CSV file per session, writes one row per frame with
-    all metrics from Modules B and C, and supports real-time manual
-    labelling via keyboard.
-
-    Two operating modes:
-      - FULL session (label_override=None): the user cycles through labels
-        0/1/2/3 during recording to cover all scenarios.
-        File name: session_YYYYMMDD_HHMMSS.csv
-      - MONO-LABEL mini-session (label_override=<int>): the label is fixed
-        for the whole session. Useful for quickly recording a single
-        behaviour (e.g. only "drowsy") without manual label switching.
-        File name: session_YYYYMMDD_HHMMSS_<label_name>.csv
-
-    Files from mini-sessions can be concatenated
-    (pandas.concat / numpy.vstack) before training the Random Forest,
-    just like a full session file.
-
-    Typical usage in main.py:
-        # Full session:
-        logger = SessionLogger()
-        # Mono-label mini-session:
-        logger = SessionLogger(label_override=1)   # "drowsy" only
-
-        # Inside the loop:
-        logger.log_frame(ear_mean=..., mar=..., ...)
-        # End of session:
-        logger.close()
-
-    Academic purpose:
-        Implements the "data collection pipeline" concept: the systematic
-        process of gathering labelled data needed to train supervised ML
-        models (Approach 2). Without labelled data it is impossible to
-        compute accuracy or the classifier confusion matrix.
     """
 
     def __init__(self, label_override: Optional[int] = None) -> None:
         """
         Initializes the logging session and creates the CSV file.
-
         Generates a unique file name from the current timestamp. If
         label_override is given, the session runs in mono-label mode:
         the file name includes the label name as a suffix and keyboard
         label switching is disabled for the entire session.
-
         File name formats:
           - Full session:      session_YYYYMMDD_HHMMSS.csv
           - Mini-session:      session_YYYYMMDD_HHMMSS_<label_name>.csv
             (e.g. session_20260604_143000_drowsy.csv)
-
-        Creates the `data/` folder if it does not already exist (using
-        pathlib for cross-platform compatibility between macOS and Windows).
-
-        Args:
-            label_override (Optional[int]): If set, locks the label for the
-                whole session (0=normal, 1=drowsy, 2=distracted, 3=yawn).
-                If None, the label can be changed via keyboard (0/1/2/3).
-
-        Returns:
-            None
         """
         # Build the absolute path to data/ using pathlib.
-        # __file__ is logger.py; .parent is src/; .parent again is the project root.
         project_root = Path(__file__).parent.parent
         data_dir = project_root / config.DATA_OUTPUT_DIR
 
@@ -181,7 +109,6 @@ class SessionLogger:
         # Choose session mode based on label_override.
         if label_override is not None:
             # --- MONO-LABEL MINI-SESSION MODE ---
-            # Validate the provided label value.
             if label_override not in LABEL_MAP:
                 raise ValueError(
                     f"label_override={label_override!r} is not valid. "
@@ -220,9 +147,6 @@ class SessionLogger:
         self._prev_fatigue_alarm: bool = False
         self._prev_yawn_alarm: bool = False
         self._prev_distraction_alarm: bool = False
-
-        # Open the CSV file for writing (newline='' is required by csv.writer on Windows).
-        # The file stays open for the entire session for efficiency.
         self._csv_file = open(self._csv_path, mode="w", newline="", encoding="utf-8")
 
         # Create the CSV writer with comma delimiter (standard).
@@ -244,25 +168,17 @@ class SessionLogger:
             print(f"           Mode: FULL SESSION")
             print(f"           Keys: 0=Normal | 1=Drowsy | 2=Distracted | 3=Yawn")
 
-    # -------------------------------------------------------------------------
-
     def set_label(self, label: int) -> None:
         """
         Sets the current manual label for subsequent frames.
-
         In FULL SESSION mode: changes the active label; applies to all
         following frames until the next call.
-
         In MINI-SESSION mode (label_locked=True): the operation is ignored
         and a warning is printed. This prevents accidentally contaminating
         a mono-label session by pressing 0-3 during recording.
-
         Args:
             label (int): Label value to set.
                          Must be a valid key in LABEL_MAP (0, 1, 2 or 3).
-
-        Returns:
-            None
         """
         # In mono-label mode, label changes are disabled.
         if self._label_locked:
@@ -281,23 +197,15 @@ class SessionLogger:
         self._current_label = label
         print(f"[MODULE D] Label set → {label} ({LABEL_MAP[label].upper()})")
 
-    # -------------------------------------------------------------------------
-
     def get_label(self) -> int:
         """
         Returns the currently active manual label.
-
-        Returns:
-            int: Current label (0, 1, 2 or 3).
         """
         return self._current_label
 
     def get_label_name(self) -> str:
         """
         Returns the text name of the currently active label.
-
-        Returns:
-            str: Current label name (e.g. "normal", "drowsy").
         """
         return LABEL_MAP[self._current_label]
 
@@ -305,16 +213,8 @@ class SessionLogger:
     def is_label_locked(self) -> bool:
         """
         Indicates whether the session is in mono-label mode with a locked label.
-
-        Used by main.py to decide whether to show the "LOCKED" banner in the UI
-        and whether to ignore keys 0-3 in the acquisition loop.
-
-        Returns:
-            bool: True if the label is fixed (mini-session), False otherwise.
         """
         return self._label_locked
-
-    # -------------------------------------------------------------------------
 
     def log_frame(
         self,
@@ -335,46 +235,12 @@ class SessionLogger:
         yawn_alarm: bool = False,
         distraction_alarm: bool = False,
     ) -> None:
-        """
-        Writes one row to the CSV file with the current frame's metrics.
 
-        Called once per frame in the main.py loop, immediately after Modules
-        B and C compute their metrics. Each row is one dataset sample.
-
-        Args:
-            face_detected (bool): True if a face was detected in this frame.
-            ear_left (float): Left eye EAR [0.0, 1.0].
-            e ar_right (float): Right eye EAR [0.0, 1.0].
-            ear_mean (float): Mean EAR between both eyes [0.0, 1.0].
-            mar (float): Mouth Aspect Ratio [0.0, ∞).
-            roll (float): Roll angle in degrees.
-            pitch (float): Pitch angle in degrees.
-            yaw (float): Yaw angle in degrees.
-            gaze_vert (float): Vertical gaze ratio [0.0, 1.0].
-            gaze_horiz (float): Horizontal gaze ratio [0.0, 1.0].
-            ear_consec (int): Consecutive frames with EAR below threshold.
-            mar_consec (int): Consecutive frames with MAR above threshold.
-            distraction_consec (int): Consecutive frames of distraction.
-            fatigue_alarm (bool): True if the fatigue alarm is active.
-            yawn_alarm (bool): True if the yawn alarm is active.
-            distraction_alarm (bool): True if the distraction alarm is active.
-
-        Returns:
-            None
-
-        Academic note:
-            timestamp_ms is the time elapsed since session start, not an
-            absolute Unix timestamp. This makes the CSV directly usable for
-            temporal analysis without conversion, and allows sessions to be
-            compared on a common time axis.
-        """
         # Time elapsed since session start, in milliseconds.
         timestamp_ms = (time.perf_counter() * 1000.0) - self._session_start_ms
 
         # If the face was not detected, write empty strings for numeric
         # features so that pandas will interpret them as NaN instead of 0.0.
-        # This avoids confusing frames-without-face with valid zero-valued
-        # measurements (e.g. a real EAR of 0.0).
         if not face_detected:
             ear_left_val = ""
             ear_right_val = ""
@@ -431,8 +297,6 @@ class SessionLogger:
         self._frames_per_label[self._current_label] += 1
 
         # Detect False→True transitions and increment activation counts.
-        # Counts are updated after writing the row so that the row that
-        # triggers an alarm already reflects the updated count.
         if fatigue_alarm and not self._prev_fatigue_alarm:
             self._fatigue_alarm_count += 1
         if yawn_alarm and not self._prev_yawn_alarm:
@@ -445,33 +309,16 @@ class SessionLogger:
         self._prev_yawn_alarm = bool(yawn_alarm)
         self._prev_distraction_alarm = bool(distraction_alarm)
 
-    # -------------------------------------------------------------------------
-
     def flush(self) -> None:
         """
         Forces the internal write buffer to disk.
-
-        Useful to ensure data is saved even on abnormal termination (e.g.
-        Ctrl+C) without waiting for close(). Called periodically every N
-        frames in main.py.
-
-        Returns:
-            None
         """
         # Flush the CSV file's internal buffer to disk.
         self._csv_file.flush()
 
-    # -------------------------------------------------------------------------
-
     def close(self) -> None:
         """
         Closes the CSV file and prints end-of-session summary statistics.
-
-        Must be called in the finally block of main.py to ensure all data
-        is written and the file is properly closed.
-
-        Returns:
-            None
         """
         # Flush and close the file.
         self._csv_file.flush()
@@ -498,15 +345,10 @@ class SessionLogger:
             print(f"    [{label_id}] {label_name:<12} → {count:>6} frames ({pct:5.1f}%)  {bar}")
         print("=" * 60)
 
-    # -------------------------------------------------------------------------
-
     @property
     def session_path(self) -> Path:
         """
         Returns the absolute path of the current session's CSV file.
-
-        Returns:
-            Path: CSV file path.
         """
         return self._csv_path
 
@@ -514,8 +356,5 @@ class SessionLogger:
     def total_frames(self) -> int:
         """
         Returns the total number of frames logged in the current session.
-
-        Returns:
-            int: Number of rows written to the CSV.
         """
         return self._total_frames

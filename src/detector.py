@@ -12,19 +12,6 @@ from typing import List, Tuple, Dict, Optional, Any
 class FaceMeshDetector:
     """
     Geometric face analyzer built on MediaPipe Face Mesh.
-
-    Initializes the MediaPipe inference pipeline and provides methods to
-    extract landmarks and compute eye openness (EAR) and mouth openness (MAR).
-
-    Attributes:
-        mp_face_mesh (module): MediaPipe Face Mesh module.
-        face_mesh (FaceMesh): Configured Face Mesh pipeline object.
-        mp_draw (module): MediaPipe drawing utilities (if needed).
-
-    Academic purpose:
-        Demonstrates practical use of computer vision to quantify a subject's
-        physiological state, producing interpretable metrics for fatigue and
-        false-positive analysis.
     """
 
     # --- Landmark Geometry Configuration (Standard MediaPipe Indices) ---
@@ -51,8 +38,6 @@ class FaceMeshDetector:
     # Horizontal pair (outer lip corners)
     MOUTH_HORIZ = (78, 308)
     # Inner vertical pairs (upper lip -> corresponding lower lip).
-    # Three pairs are used for robustness against anatomical variation
-    # and small head movements.
     MOUTH_VERT_1 = (13, 14)    # Center inner
     MOUTH_VERT_2 = (81, 178)   # Left inner
     MOUTH_VERT_3 = (311, 402)  # Right inner
@@ -166,13 +151,9 @@ class FaceMeshDetector:
     def _calculate_euclidean_distance(self, p1: np.ndarray, p2: np.ndarray) -> float:
         """
         Computes the standard 3D Euclidean distance between two NumPy vectors.
-
         Args:
             p1 (np.ndarray): First point [x, y, z].
             p2 (np.ndarray): Second point [x, y, z].
-
-        Returns:
-            float: Euclidean distance between the two points.
         """
         # L2 norm: d = sqrt((x2-x1)^2 + (y2-y1)^2 + (z2-z1)^2)
         return float(np.linalg.norm(p1 - p2))
@@ -180,23 +161,8 @@ class FaceMeshDetector:
     def calculate_ear(self, landmarks: List[np.ndarray]) -> Tuple[float, float, float]:
         """
         Computes the Eye Aspect Ratio (EAR) for both eyes and returns the average.
-
-        EAR formula (Soukupová & Čech, 2016):
-            EAR = (||p2 - p6|| + ||p3 - p5||) / (2 * ||p1 - p4||)
-        where:
-            - p1, p4 are the horizontal landmarks (outer/inner eye corners)
-            - p2, p6 and p3, p5 are the top/bottom vertical pairs.
-
         Args:
             landmarks (List[np.ndarray]): Landmark list in pixel coordinates.
-
-        Returns:
-            Tuple[float, float, float]: (ear_left, ear_right, ear_mean).
-
-        Academic purpose:
-            EAR is a robust measure of eyelid openness. When the eye closes,
-            the vertical distance approaches zero while the horizontal stays
-            constant, driving EAR toward zero.
         """
         # --- LEFT EYE ---
         # Extract 3D vectors for the left eye landmarks.
@@ -245,22 +211,8 @@ class FaceMeshDetector:
     def calculate_mar(self, landmarks: List[np.ndarray]) -> float:
         """
         Computes the Mouth Aspect Ratio (MAR) to measure mouth openness.
-
-        MAR formula (3-pair vertical average):
-            MAR = (||v1_t - v1_b|| + ||v2_t - v2_b|| + ||v3_t - v3_b||) / (3 * ||h_l - h_r||)
-        where:
-            - h_l, h_r are the outer horizontal mouth corners.
-            - v1, v2, v3 are three inner vertical lip pairs.
-
         Args:
             landmarks (List[np.ndarray]): Landmark list in pixel coordinates.
-
-        Returns:
-            float: Mouth Aspect Ratio (MAR) value.
-
-        Academic purpose:
-            MAR reliably identifies yawning. During a yawn, the mouth opens
-            widely in the vertical axis, sharply raising MAR (typically above 0.6).
         """
         # Horizontal mouth width.
         h_left = landmarks[self.MOUTH_HORIZ[0]]
@@ -279,7 +231,7 @@ class FaceMeshDetector:
         # Average vertical opening across the three pairs.
         d_v_mean = (d_v1 + d_v2 + d_v3) / 3.0
 
-        # Final MAR. A small epsilon (1e-6) prevents division by zero.
+        # Final MAR.
         mar = d_v_mean / (d_h + 1e-6)
 
         return mar

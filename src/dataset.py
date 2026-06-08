@@ -45,8 +45,6 @@ def extract_temporal_features(df: pd.DataFrame, window_size: int = 15) -> pd.Dat
     Args:
         df: The cleaned DataFrame of a single session.
         window_size: Number of frames in the time window (15 frames ~ 0.5s at 30fps).
-    Returns:
-        DataFrame containing the features extracted for each valid window.
     """
     if len(df) < window_size:
         return pd.DataFrame() # Too short to extract windows

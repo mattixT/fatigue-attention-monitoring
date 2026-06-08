@@ -12,17 +12,6 @@ from utils import play_alarm_sound
 def test_detector_instantiation() -> None:
     """
     Verifies that the MediaPipe FaceMesh model can be loaded and initialized.
-
-    Args:
-        None
-
-    Returns:
-        None
-
-    Academic purpose:
-        Ensures the foundational computer vision libraries and model assets are
-        properly configured and accessible in the local environment, validating
-        the model path prior to launching real-time rendering.
     """
     print("[TEST 1/4] Initializing FaceMeshDetector...")
     try:
@@ -36,20 +25,8 @@ def test_detector_instantiation() -> None:
 def test_ear_calculation_accuracy() -> None:
     """
     Validates the mathematical correctness of the EAR calculation using mock landmarks.
-
     EAR Formula (Soukupová & Čech, 2016):
         EAR = (dv1 + dv2) / (2 * dh)
-
-    Args:
-        None
-
-    Returns:
-        None
-
-    Academic purpose:
-        Demonstrates deterministic unit testing of the geometric facial models.
-        By setting up landmarks with known pixel distances, we verify that the EAR
-        formula implementation is exact and mathematically correct.
     """
     print("[TEST 2/4] Mathematical Validation of EAR...")
     detector = FaceMeshDetector()
@@ -69,14 +46,8 @@ def test_ear_calculation_accuracy() -> None:
     # LEFT_EYE_VERT_2 = (387, 373) -> Vertical distance 2 = 2.0 pixels
     landmarks[387] = np.array([0.0, 4.0, 0.0])
     landmarks[373] = np.array([0.0, 6.0, 0.0])
-
-    # Expected EAR calculation:
-    # dv1 = || [0, 4, 0] - [0, 6, 0] || = 2.0
-    # dv2 = || [0, 4, 0] - [0, 6, 0] || = 2.0
-    # dh  = || [10, 0, 0] - [20, 0, 0] || = 10.0
-    # Expected_EAR = (2.0 + 2.0) / (2 * 10.0) = 4.0 / 20.0 = 0.20
     
-    # --- Craft Right Eye Landmark Coordinates (symmetric configuration for simplicity) ---
+    # --- Craft Right Eye Landmark Coordinates ---
     landmarks[33] = np.array([10.0, 0.0, 0.0])
     landmarks[133] = np.array([20.0, 0.0, 0.0])
     landmarks[159] = np.array([0.0, 4.0, 0.0])
@@ -99,14 +70,8 @@ def test_ear_calculation_accuracy() -> None:
 def test_mar_calculation_accuracy() -> None:
     """
     Validates the mathematical correctness of the MAR calculation using mock landmarks.
-
     MAR Formula:
         MAR = (dv1 + dv2 + dv3) / (3 * dh)
-
-    Academic purpose:
-        Verifies the lip geometry logic. Confirms that inner vertical lip landmarks
-        scale correctly against horizontal outer corners to accurately capture
-        physiological changes associated with yawning.
     """
     print("[TEST 3/4] Mathematical Validation of MAR...")
     detector = FaceMeshDetector()
@@ -131,11 +96,6 @@ def test_mar_calculation_accuracy() -> None:
     landmarks[311] = np.array([0.0, 1.0, 0.0])
     landmarks[402] = np.array([0.0, 10.0, 0.0])
 
-    # Expected MAR calculation:
-    # dv_mean = (9.0 + 9.0 + 9.0) / 3.0 = 9.0
-    # dh = 30.0
-    # Expected_MAR = 9.0 / 30.0 = 0.30
-
     mar_val = detector.calculate_mar(landmarks)
     print(f"    -> Computed MAR: {mar_val:.4f} (Expected: 0.3000)")
 
@@ -147,17 +107,6 @@ def test_mar_calculation_accuracy() -> None:
 def test_asynchronous_alarm() -> None:
     """
     Tests that the asynchronous background alarm executes without blocking the caller.
-
-    Args:
-        None
-
-    Returns:
-        None
-
-    Academic purpose:
-        Demonstrates concurrency validation. Measures the execution time of the sound
-        trigger call to guarantee that it returns immediately (<5 ms), proving that
-        audio alarms run in the background and will not degrade OpenCV's frame rate.
     """
     print("[TEST 4/4] Cross-Platform Asynchronous Alarm Triggering...")
     try:
