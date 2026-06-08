@@ -1,12 +1,7 @@
-# =============================================================================
-# visualization.py — Academic Plots and Confusion Matrix Generator
-# =============================================================================
-# Generates scientific plots and charts from the logged session datasets.
-# Responsibilities:
+# visualization.py — Plots and Confusion Matrix Generator
 # - Load dataset files via dataset.py.
 # - Generate high-resolution figures (distribution, boxplots, confusion matrix, time-series).
 # - Export figures to the project's plots/ directory for use in research reports.
-# =============================================================================
 
 import os
 import pandas as pd
@@ -26,21 +21,11 @@ sns.set_theme(style="whitegrid", palette="muted")
 def plot_class_distribution(df: pd.DataFrame, output_dir: Path):
     """
     Generates a bar chart of the class sample distribution across temporal windows.
-
     Plots a count chart representing the frequency of each category (normal,
     drowsy, distracted, yawn) to evaluate class representation and balance.
-
     Args:
         df (pd.DataFrame): The pre-processed dataset with extracted temporal window features.
         output_dir (Path): The output directory where the plot PNG image will be saved.
-
-    Returns:
-        None
-
-    Academic purpose:
-        Provides a visualization of class distribution. Identifying whether classes
-        are balanced or imbalanced helps justify model training techniques (such as
-        stratified splits) and explains potential bias in classification metrics.
     """
     plt.figure(figsize=(8, 6))
     
@@ -68,22 +53,11 @@ def plot_class_distribution(df: pd.DataFrame, output_dir: Path):
 def plot_feature_boxplots(df: pd.DataFrame, output_dir: Path):
     """
     Generates side-by-side boxplots for EAR and MAR across different classes.
-
     Renders a comparative distribution plot to visually assess the separability
     of geometric features across various driver behaviors.
-
     Args:
         df (pd.DataFrame): The pre-processed dataset with rolling statistics features.
         output_dir (Path): The output directory where the boxplot PNG image will be saved.
-
-    Returns:
-        None
-
-    Academic purpose:
-        Demonstrates feature separability. By displaying the distribution spread
-        and overlap of EAR and MAR across different behavioral classes, it shows
-        why fixed thresholding (Approach 1) yields false positives (e.g. natural
-        blinks overlapping with drowsiness) and motivates using Machine Learning.
     """
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
     df['label_name'] = df['label'].map(LABEL_MAP)
@@ -110,21 +84,11 @@ def plot_feature_boxplots(df: pd.DataFrame, output_dir: Path):
 def plot_confusion_matrix(output_dir: Path, window_size: int = 15):
     """
     Loads the trained model and plots a confusion matrix on the entire dataset.
-
     Computes predicted labels, compares them with ground truth, and renders
     a heatmap visualizing true positives, false positives, and false negatives.
-
     Args:
         output_dir (Path): The output directory where the heatmap PNG image will be saved.
         window_size (int): Temporal window size (number of frames) used in dataset creation.
-
-    Returns:
-        None
-
-    Academic purpose:
-        Presents the key classifier evaluation metric. Displays which classes are
-        frequently confused (such as drowsiness vs yawning) to highlight the model's
-        predictive strengths and guide improvements in feature extraction.
     """
     project_root = output_dir.parent
     model_path = project_root / 'models' / 'rf_model.pkl'
@@ -168,20 +132,10 @@ def plot_confusion_matrix(output_dir: Path, window_size: int = 15):
 def plot_temporal_example(output_dir: Path):
     """
     Locates a session CSV file and generates a temporal EAR/MAR trend graph.
-
     Plots aspect ratio values over time, highlighting regions annotated as
     drowsy or yawning to visually contrast brief blinks from prolonged events.
-
     Args:
         output_dir (Path): The output directory where the time-series PNG image will be saved.
-
-    Returns:
-        None
-
-    Academic purpose:
-        Provides temporal qualitative analysis. Visually contrasts a short, natural
-        physiological eye blink from a sustained drowsiness drop (microsleep),
-        illustrating why temporal buffering or sequence classifiers are necessary.
     """
     project_root = output_dir.parent
     data_path = project_root / 'data'
@@ -238,21 +192,10 @@ def plot_temporal_example(output_dir: Path):
 
 def generate_all_plots():
     """
-    Orchestrates the creation and export of all scientific visualization plots.
-
+    Creation and export of all scientific visualization plots.
     Loads the dataset, creates the plots directory, and executes individual
     plotting functions for class distribution, boxplots, confusion matrices, and
     temporal series.
-
-    Args:
-        None
-
-    Returns:
-        None
-
-    Academic purpose:
-        Serves as the main plotting pipeline, generating high-resolution vector
-        graphics and confusion matrices suitable for academic publication and reports.
     """
     print(f"\n========================================================")
     print(f" STARTING GENERATION OF PLOTS")

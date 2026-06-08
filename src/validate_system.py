@@ -1,11 +1,4 @@
-# =============================================================================
 # validate_system.py — Automatic Component Verification and Unit Test Suite
-# =============================================================================
-# Executes unit and integration tests on the system's core components (Modules B & C)
-# to guarantee mathematical and programming integrity.
-# Allows validating the pipeline in headless environments (e.g. CI environments)
-# without requiring a physical camera connection.
-# =============================================================================
 
 import sys
 import time

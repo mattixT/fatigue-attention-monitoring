@@ -1,26 +1,24 @@
-# =============================================================================
-# main.py — Modules A, B & C: Acquisition, Extraction and Alarm Pipeline
-# =============================================================================
-# Application entry point.
-# Responsibilities:
-#   1. Open the webcam via OpenCV (Module A).
-#   2. Pre-process and resize video frames (Module A).
-#   3. Run FaceMeshDetector to extract landmarks (Module B).
-#   4. Compute EAR and MAR in real time (Module B).
-#   5. Apply consecutive-frame logic to reduce false positives (Module C).
-#   6. Trigger non-blocking async audio alarms (Module C).
-#   7. Render an on-screen UI with metrics and alerts (Module C).
-#
-# Command-line usage:
-#   python main.py               → full session (manual label switching)
-#   python main.py --label 0     → mini-session "normal"
-#   python main.py --label 1     → mini-session "drowsy"
-#   python main.py --label 2     → mini-session "distracted"
-#   python main.py --label 3     → mini-session "yawn"
-#   python main.py --label drowsy → same as --label 1
-#
-# Compatible with macOS and Windows.
-# =============================================================================
+"""
+main.py — Modules A, B & C: Acquisition, Extraction and Alarm Pipeline
+Responsibilities:
+1. Open the webcam via OpenCV (Module A).
+2. Pre-process and resize video frames (Module A).
+3. Run FaceMeshDetector to extract landmarks (Module B).
+4. Compute EAR and MAR in real time (Module B).
+5. Apply consecutive-frame logic to reduce false positives (Module C).
+6. Trigger non-blocking async audio alarms (Module C).
+7. Render an on-screen UI with metrics and alerts (Module C).
+
+Command-line usage:
+python main.py                  → full session (manual label switching)
+python main.py --label 0        → mini-session "normal"
+python main.py --label 1        → mini-session "drowsy"
+python main.py --label 2        → mini-session "distracted"
+python main.py --label 3        → mini-session "yawn"
+python main.py --label drowsy   → same as --label 1
+
+Compatible with macOS and Windows.
+"""
 
 import sys
 import argparse

@@ -1,11 +1,8 @@
-# =============================================================================
-# config.py — Centralised Project Configuration
-# =============================================================================
-# All tunable constants and parameters live here.
-# Keeping configuration in one place means thresholds can be adjusted
-# without touching any other module's logic.
-# Start here to understand how the system behaves.
-# =============================================================================
+"""
+config.py — Centralised Project Configuration
+All tunable constants and parameters live here.
+Start here to understand how the system behaves.
+"""
 
 # --- MODULE A: Video Acquisition Parameters ---
 

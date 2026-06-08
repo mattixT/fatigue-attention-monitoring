@@ -1,11 +1,5 @@
-# =============================================================================
 # train_model.py — Machine Learning Model Training (Random Forest)
-# =============================================================================
 # Implements the offline training pipeline for Approach 2.
-# Loads the structured temporal dataset, splits it into training and test sets,
-# trains a RandomForestClassifier, evaluates its performance, and serialises
-# the model to disk for real-time inference in main.py.
-# =============================================================================
 
 import os
 import pickle

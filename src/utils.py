@@ -1,13 +1,4 @@
-# =============================================================================
 # utils.py — Cross-Platform Support Utilities and Resource Management
-# =============================================================================
-# Provides general-purpose utilities for the application, focusing on
-# cross-platform compatibility (Windows / macOS) and efficient resource
-# management.
-#
-# Alarm Logic: handled asynchronously via threading to prevent blocking
-# the main OpenCV video rendering loop.
-# =============================================================================
 
 import sys
 import platform

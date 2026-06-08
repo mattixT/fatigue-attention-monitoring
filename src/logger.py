@@ -344,7 +344,7 @@ class SessionLogger:
         Args:
             face_detected (bool): True if a face was detected in this frame.
             ear_left (float): Left eye EAR [0.0, 1.0].
-            ear_right (float): Right eye EAR [0.0, 1.0].
+            e ar_right (float): Right eye EAR [0.0, 1.0].
             ear_mean (float): Mean EAR between both eyes [0.0, 1.0].
             mar (float): Mouth Aspect Ratio [0.0, ∞).
             roll (float): Roll angle in degrees.

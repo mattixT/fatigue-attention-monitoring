@@ -1,13 +1,8 @@
-# =============================================================================
-# detector.py — Module B: Feature Extraction (MediaPipe Face Mesh)
-# =============================================================================
-# Handles all Computer Vision and ML-based facial feature extraction.
-# Uses Google's MediaPipe Face Mesh to locate facial geometry and compute
-# fatigue (EAR) and distraction (MAR) metrics.
-#
-# Landmark coordinates are converted to real pixel values to remove distortion
-# caused by non-square video aspect ratios (e.g. 4:3 or 16:9).
-# =============================================================================
+"""
+detector.py — Module B: Feature Extraction (MediaPipe Face Mesh)
+Handles all Computer Vision and ML-based facial feature extraction.
+"""
+
 
 import cv2
 import numpy as np

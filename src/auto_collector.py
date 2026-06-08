@@ -1,6 +1,7 @@
-# This script collects automatically labeled data for training.
-# It shows instructions on screen and logs the corresponding labels in the CSV file.
-# The CSV file is later used to train the model.
+"""auto_collector.py — Automatic Data Collection Teleprompter
+This script collects automatically labeled data for training.
+It shows instructions on screen and logs the corresponding labels in the CSV file.
+"""
 import sys
 import cv2
 import time
