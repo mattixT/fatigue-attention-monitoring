@@ -1,14 +1,12 @@
 # =============================================================================
-# detector.py — Modulo B: Estrazione Feature (MediaPipe Face Mesh)
+# detector.py — Module B: Feature Extraction (MediaPipe Face Mesh)
 # =============================================================================
-# Questo modulo incapsula tutte le funzionalità basate su Computer Vision e
-# Machine Learning per l'estrazione delle caratteristiche facciali (feature).
-# Utilizza il framework MediaPipe di Google per individuare la geometria del
-# volto (Face Mesh) e calcolare gli indici di fatica (EAR) e distrazione (MAR).
+# Handles all Computer Vision and ML-based facial feature extraction.
+# Uses Google's MediaPipe Face Mesh to locate facial geometry and compute
+# fatigue (EAR) and distraction (MAR) metrics.
 #
-# Le funzioni implementano un calcolo robusto basato sulla conversione dei
-# landmark in coordinate pixel reali, eliminando l'effetto distorsivo legato
-# all'aspect ratio non quadrato (es. 4:3 o 16:9) dell'acquisizione video.
+# Landmark coordinates are converted to real pixel values to remove distortion
+# caused by non-square video aspect ratios (e.g. 4:3 or 16:9).
 # =============================================================================
 
 import cv2
@@ -18,70 +16,69 @@ from typing import List, Tuple, Dict, Optional, Any
 
 class FaceMeshDetector:
     """
-    Rivelatore e analizzatore geometrico basato su MediaPipe Face Mesh.
+    Geometric face analyzer built on MediaPipe Face Mesh.
 
-    Inizializza la pipeline di inferenza MediaPipe e fornisce metodi accademici
-    per estrarre i landmark e calcolare gli indici di apertura degli occhi (EAR)
-    e della bocca (MAR).
+    Initializes the MediaPipe inference pipeline and provides methods to
+    extract landmarks and compute eye openness (EAR) and mouth openness (MAR).
 
-    Attributi:
-        mp_face_mesh (module): Modulo Face Mesh di MediaPipe.
-        face_mesh (FaceMesh): Oggetto della pipeline Face Mesh configurato.
-        mp_draw (module): Utility di MediaPipe per il disegno (se necessaria).
+    Attributes:
+        mp_face_mesh (module): MediaPipe Face Mesh module.
+        face_mesh (FaceMesh): Configured Face Mesh pipeline object.
+        mp_draw (module): MediaPipe drawing utilities (if needed).
 
-    Scopo Accademico:
-        Dimostrare l'applicazione pratica della visione artificiale per l'analisi
-        dello stato fisiologico di un soggetto, fornendo metriche quantificabili
-        ed interpretabili per lo studio della fatica e dei falsi positivi.
+    Academic purpose:
+        Demonstrates practical use of computer vision to quantify a subject's
+        physiological state, producing interpretable metrics for fatigue and
+        false-positive analysis.
     """
 
-    # --- Configurazione Geometrica dei Landmark (Indici Standard MediaPipe) ---
+    # --- Landmark Geometry Configuration (Standard MediaPipe Indices) ---
 
-    # Occhio Sinistro:
-    # Coppia orizzontale (angolo esterno -> angolo interno)
+    # Left eye:
+    # Horizontal pair (outer corner -> inner corner)
     LEFT_EYE_HORIZ = (362, 263)
-    # Coppie verticali (superiore -> inferiore corrispondente)
+    # Vertical pairs (top -> corresponding bottom)
     LEFT_EYE_VERT_1 = (385, 380)
     LEFT_EYE_VERT_2 = (387, 373)
-    # Lista aggregata di tutti gli indici dell'occhio sinistro per facilitare il disegno
+    # All left-eye indices (used for drawing)
     LEFT_EYE_INDICES = [362, 263, 385, 380, 387, 373]
     
-    # Occhio Destro:
-    # Coppia orizzontale (angolo esterno -> angolo interno)
+    # Right eye:
+    # Horizontal pair (outer corner -> inner corner)
     RIGHT_EYE_HORIZ = (33, 133)
-    # Coppie verticali (superiore -> inferiore corrispondente)
+    # Vertical pairs (top -> corresponding bottom)
     RIGHT_EYE_VERT_1 = (159, 145)
     RIGHT_EYE_VERT_2 = (158, 153)
-    # Lista aggregata di tutti gli indici dell'occhio destro per facilitare il disegno
+    # All right-eye indices (used for drawing)
     RIGHT_EYE_INDICES = [33, 133, 159, 145, 158, 153]
 
-    # Bocca (MAR):
-    # Coppia orizzontale (angoli esterni delle labbra)
+    # Mouth (MAR):
+    # Horizontal pair (outer lip corners)
     MOUTH_HORIZ = (78, 308)
-    # Coppie verticali interne (labbro superiore -> labbro inferiore corrispondente)
-    # Vengono utilizzate 3 coppie verticali per garantire massima robustezza
-    # alle variazioni anatomiche e ai piccoli movimenti della testa.
-    MOUTH_VERT_1 = (13, 14)    # Centrale interno
-    MOUTH_VERT_2 = (81, 178)   # Sinistro interno
-    MOUTH_VERT_3 = (311, 402)  # Destro interno
-    # Lista delle coppie verticali interne della bocca per facilitare il disegno
+    # Inner vertical pairs (upper lip -> corresponding lower lip).
+    # Three pairs are used for robustness against anatomical variation
+    # and small head movements.
+    MOUTH_VERT_1 = (13, 14)    # Center inner
+    MOUTH_VERT_2 = (81, 178)   # Left inner
+    MOUTH_VERT_3 = (311, 402)  # Right inner
+    # Inner vertical mouth pairs (used for drawing)
     MOUTH_VERT_INDICES = [(13, 14), (81, 178), (311, 402)]
 
-    # --- Configurazione per Posa della Testa e Sguardo ---
+    # --- Head Pose and Gaze Configuration ---
     HEAD_POSE_LANDMARKS = [1, 152, 33, 263, 61, 291]
     
-    # Modello 3D generico del volto in millimetri
-    # Convenzione OpenCV: X verso destra, Y verso il basso, Z in avanti
+    # Generic 3D face model in millimetres.
+    # OpenCV convention: X right, Y down, Z forward.
     FACE_3D_MODEL_POINTS = np.array([
-        (0.0, 0.0, 0.0),             # Nose tip (1) - Origine
-        (0.0, 330.0, 65.0),          # Chin (152) - Y Positivo, Z Positivo (più lontano del naso)
-        (-225.0, -170.0, 135.0),     # Left eye left corner (33) - X Negativo (per cam specchiata)
+        (0.0, 0.0, 0.0),             # Nose tip (1) - Origin
+        (0.0, 330.0, 65.0),          # Chin (152) - positive Y, positive Z (further than nose)
+        (-225.0, -170.0, 135.0),     # Left eye left corner (33) - negative X (mirrored camera)
         (225.0, -170.0, 135.0),      # Right eye right corner (263)
-        (-150.0, 150.0, 125.0),      # Left Mouth corner (61)
+        (-150.0, 150.0, 125.0),      # Left mouth corner (61)
         (150.0, 150.0, 125.0)        # Right mouth corner (291)
     ], dtype=np.float64)
 
-    # Indici per Gaze
+    # Gaze indices
     LEFT_IRIS = 473
     RIGHT_IRIS = 468
     LEFT_EYE_TOP_BOT = (386, 374)
@@ -98,7 +95,7 @@ class FaceMeshDetector:
         min_tracking_confidence: float = 0.5
     ) -> None:
         """
-        Inizializza la pipeline Face Mesh di MediaPipe con i parametri forniti.
+        Initializes the MediaPipe Face Mesh pipeline with the given parameters.
         """
         import config
         import time
@@ -107,9 +104,9 @@ class FaceMeshDetector:
         
         self.is_video_mode = not static_image_mode
         
-        # Verifichiamo che il modello task esista
+        # Check that the task model file exists before proceeding.
         if not config.MODEL_PATH.exists():
-            print(f"[ERRORE] Modello non trovato: {config.MODEL_PATH}. Assicurati di scaricarlo in models/")
+            print(f"[ERROR] Model not found: {config.MODEL_PATH}. Make sure to download it into models/")
             self.face_mesh = None
             self.has_legacy_solutions = False
             return
@@ -128,15 +125,15 @@ class FaceMeshDetector:
 
         try:
             self.face_mesh = vision.FaceLandmarker.create_from_options(options)
-            self.has_legacy_solutions = True # Flag di validità mantenuto per compatibilità
+            self.has_legacy_solutions = True  # Validity flag kept for compatibility
         except Exception as e:
-            print(f"[ERRORE] Inizializzazione MediaPipe fallita: {e}")
+            print(f"[ERROR] MediaPipe initialization failed: {e}")
             self.face_mesh = None
             self.has_legacy_solutions = False
 
     def get_landmarks(self, frame_rgb: np.ndarray, width: int, height: int) -> Optional[List[np.ndarray]]:
         """
-        Elabora il frame RGB ed estrae le coordinate pixel dei landmark del primo volto rilevato.
+        Processes an RGB frame and returns pixel-space landmark coordinates for the first detected face.
         """
         if not self.has_legacy_solutions or self.face_mesh is None:
             return None
@@ -144,25 +141,25 @@ class FaceMeshDetector:
         import time
         import mediapipe as mp
         
-        # Convertiamo il frame nel formato immagine richiesto dalla Tasks API
+        # Wrap the frame in the MediaPipe Tasks API image format.
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
         if self.is_video_mode:
-            # Generiamo un timestamp monotono in millisecondi
+            # Generate a monotonic timestamp in milliseconds for video mode.
             timestamp_ms = int(time.perf_counter() * 1000)
             results = self.face_mesh.detect_for_video(mp_image, timestamp_ms)
         else:
             results = self.face_mesh.detect(mp_image)
 
-        # Verifichiamo se è stato rilevato almeno un volto
+        # Return None if no face was detected.
         if not results or not results.face_landmarks:
             return None
 
-        # Estraiamo i landmark del primo volto rilevato
+        # Extract the 478 landmarks of the first detected face.
         face_landmarks = results.face_landmarks[0]
         pixel_landmarks = []
 
-        # Iteriamo sui landmark (478 punti)
+        # Convert normalised coordinates to pixel coordinates.
         for lm in face_landmarks:
             x_px = lm.x * width
             y_px = lm.y * height
@@ -173,42 +170,41 @@ class FaceMeshDetector:
 
     def _calculate_euclidean_distance(self, p1: np.ndarray, p2: np.ndarray) -> float:
         """
-        Calcola la distanza euclidea 3D standard tra due punti rappresentati come vettori NumPy.
+        Computes the standard 3D Euclidean distance between two NumPy vectors.
 
         Args:
-            p1 (np.ndarray): Coordinate del primo punto [x, y, z].
-            p2 (np.ndarray): Coordinate del secondo punto [x, y, z].
+            p1 (np.ndarray): First point [x, y, z].
+            p2 (np.ndarray): Second point [x, y, z].
 
         Returns:
-            float: La distanza geometrica euclidea tra i due punti.
+            float: Euclidean distance between the two points.
         """
-        # Utilizziamo la norma lineare (L2 norm) di NumPy per calcolare la distanza euclidea:
-        # d = sqrt((x2 - x1)^2 + (y2 - y1)^2 + (z2 - z1)^2)
+        # L2 norm: d = sqrt((x2-x1)^2 + (y2-y1)^2 + (z2-z1)^2)
         return float(np.linalg.norm(p1 - p2))
 
     def calculate_ear(self, landmarks: List[np.ndarray]) -> Tuple[float, float, float]:
         """
-        Calcola l'Eye Aspect Ratio (EAR) per entrambi gli occhi e ne ricava la media.
+        Computes the Eye Aspect Ratio (EAR) for both eyes and returns the average.
 
-        Formula Geometrica EAR (Soukupová & Čech, 2016):
+        EAR formula (Soukupová & Čech, 2016):
             EAR = (||p2 - p6|| + ||p3 - p5||) / (2 * ||p1 - p4||)
-        dove:
-            - p1, p4 sono i landmark orizzontali (angoli esterni/interni dell'occhio)
-            - p2, p6 e p3, p5 sono le coppie verticali corrispondenti superiori/inferiori.
+        where:
+            - p1, p4 are the horizontal landmarks (outer/inner eye corners)
+            - p2, p6 and p3, p5 are the top/bottom vertical pairs.
 
         Args:
-            landmarks (List[np.ndarray]): Lista dei landmark in coordinate pixel.
+            landmarks (List[np.ndarray]): Landmark list in pixel coordinates.
 
         Returns:
-            Tuple[float, float, float]: Una tupla contenente (ear_sinistro, ear_destro, ear_medio).
+            Tuple[float, float, float]: (ear_left, ear_right, ear_mean).
 
-        Scopo Accademico:
-            L'EAR è un indice robusto per misurare l'apertura palpebrale. Quando l'occhio si chiude,
-            la distanza verticale tende a zero mentre quella orizzontale resta costante,
-            facendo crollare il valore EAR verso lo zero.
+        Academic purpose:
+            EAR is a robust measure of eyelid openness. When the eye closes,
+            the vertical distance approaches zero while the horizontal stays
+            constant, driving EAR toward zero.
         """
-        # --- CALCOLO OCCHIO SINISTRO ---
-        # Estraiamo i vettori tridimensionali per l'occhio sinistro
+        # --- LEFT EYE ---
+        # Extract 3D vectors for the left eye landmarks.
         p1_lh = landmarks[self.LEFT_EYE_HORIZ[0]]
         p4_lh = landmarks[self.LEFT_EYE_HORIZ[1]]
         p2_lv1 = landmarks[self.LEFT_EYE_VERT_1[0]]
@@ -216,19 +212,18 @@ class FaceMeshDetector:
         p3_lv2 = landmarks[self.LEFT_EYE_VERT_2[0]]
         p5_lv2 = landmarks[self.LEFT_EYE_VERT_2[1]]
 
-        # Calcoliamo le distanze verticali dell'occhio sinistro
+        # Vertical distances for the left eye.
         d_v1_l = self._calculate_euclidean_distance(p2_lv1, p6_lv1)
         d_v2_l = self._calculate_euclidean_distance(p3_lv2, p5_lv2)
         
-        # Calcoliamo la distanza orizzontale dell'occhio sinistro
+        # Horizontal distance for the left eye.
         d_h_l = self._calculate_euclidean_distance(p1_lh, p4_lh)
 
-        # Calcolo finale EAR dell'occhio sinistro.
-        # Aggiungiamo un valore piccolissimo (1e-6) al denominatore per prevenire divisioni per zero accidentali.
+        # Final left EAR. A small epsilon (1e-6) prevents division by zero.
         ear_left = (d_v1_l + d_v2_l) / (2.0 * d_h_l + 1e-6)
 
-        # --- CALCOLO OCCHIO DESTRO ---
-        # Estraiamo i vettori tridimensionali per l'occhio destro
+        # --- RIGHT EYE ---
+        # Extract 3D vectors for the right eye landmarks.
         p1_rh = landmarks[self.RIGHT_EYE_HORIZ[0]]
         p4_rh = landmarks[self.RIGHT_EYE_HORIZ[1]]
         p2_rv1 = landmarks[self.RIGHT_EYE_VERT_1[0]]
@@ -236,50 +231,48 @@ class FaceMeshDetector:
         p3_rv2 = landmarks[self.RIGHT_EYE_VERT_2[0]]
         p6_rv2 = landmarks[self.RIGHT_EYE_VERT_2[1]]
 
-        # Calcoliamo le distanze verticali dell'occhio destro
+        # Vertical distances for the right eye.
         d_v1_r = self._calculate_euclidean_distance(p2_rv1, p5_rv1)
         d_v2_r = self._calculate_euclidean_distance(p3_rv2, p6_rv2)
         
-        # Calcoliamo la distanza orizzontale dell'occhio destro
+        # Horizontal distance for the right eye.
         d_h_r = self._calculate_euclidean_distance(p1_rh, p4_rh)
 
-        # Calcolo finale EAR dell'occhio destro
+        # Final right EAR.
         ear_right = (d_v1_r + d_v2_r) / (2.0 * d_h_r + 1e-6)
 
-        # Calcoliamo la media dei due occhi.
-        # Monitorare la media dei due occhi garantisce robustezza se il conducente è girato di profilo
-        # o se un occhio viene parzialmente coperto da ombre o capelli.
+        # Average both eyes for robustness when the driver is turned
+        # sideways or one eye is partially occluded by shadows or hair.
         ear_mean = (ear_left + ear_right) / 2.0
 
         return ear_left, ear_right, ear_mean
 
     def calculate_mar(self, landmarks: List[np.ndarray]) -> float:
         """
-        Calcola il Mouth Aspect Ratio (MAR) per valutare l'apertura della bocca.
+        Computes the Mouth Aspect Ratio (MAR) to measure mouth openness.
 
-        Formula Geometrica MAR (Ottimizzata a 3 coppie verticali):
+        MAR formula (3-pair vertical average):
             MAR = (||v1_t - v1_b|| + ||v2_t - v2_b|| + ||v3_t - v3_b||) / (3 * ||h_l - h_r||)
-        dove:
-            - h_l, h_r sono gli angoli orizzontali esterni della bocca.
-            - v1, v2, v3 sono tre coppie verticali interne disposte sul labbro superiore e inferiore.
+        where:
+            - h_l, h_r are the outer horizontal mouth corners.
+            - v1, v2, v3 are three inner vertical lip pairs.
 
         Args:
-            landmarks (List[np.ndarray]): Lista dei landmark in coordinate pixel.
+            landmarks (List[np.ndarray]): Landmark list in pixel coordinates.
 
         Returns:
-            float: Il valore del Mouth Aspect Ratio (MAR).
+            float: Mouth Aspect Ratio (MAR) value.
 
-        Scopo Accademico:
-            Il MAR permette di identificare in modo inequivocabile l'atto di sbadiglio.
-            Durante uno sbadiglio, la bocca si dilata verticalmente in modo marcato,
-            facendo crescere bruscamente il valore MAR (solitamente superiore a 0.6).
+        Academic purpose:
+            MAR reliably identifies yawning. During a yawn, the mouth opens
+            widely in the vertical axis, sharply raising MAR (typically above 0.6).
         """
-        # Estraiamo i vettori per la distanza orizzontale
+        # Horizontal mouth width.
         h_left = landmarks[self.MOUTH_HORIZ[0]]
         h_right = landmarks[self.MOUTH_HORIZ[1]]
         d_h = self._calculate_euclidean_distance(h_left, h_right)
 
-        # Calcoliamo la somma delle tre distanze verticali interne
+        # Three inner vertical distances.
         v1_top, v1_bottom = landmarks[self.MOUTH_VERT_1[0]], landmarks[self.MOUTH_VERT_1[1]]
         v2_top, v2_bottom = landmarks[self.MOUTH_VERT_2[0]], landmarks[self.MOUTH_VERT_2[1]]
         v3_top, v3_bottom = landmarks[self.MOUTH_VERT_3[0]], landmarks[self.MOUTH_VERT_3[1]]
@@ -288,19 +281,18 @@ class FaceMeshDetector:
         d_v2 = self._calculate_euclidean_distance(v2_top, v2_bottom)
         d_v3 = self._calculate_euclidean_distance(v3_top, v3_bottom)
 
-        # Sommiamo e calcoliamo la media delle distanze verticali
+        # Average vertical opening across the three pairs.
         d_v_mean = (d_v1 + d_v2 + d_v3) / 3.0
 
-        # Calcolo finale MAR.
-        # Aggiungiamo 1e-6 al denominatore per evitare divisioni per zero impreviste.
+        # Final MAR. A small epsilon (1e-6) prevents division by zero.
         mar = d_v_mean / (d_h + 1e-6)
 
         return mar
 
     def compute_head_pose(self, landmarks: List[np.ndarray], width: int, height: int) -> Tuple[float, float, float]:
         """
-        Calcola l'orientamento della testa (Roll, Pitch, Yaw) in gradi.
-        Utilizza solvePnP con un modello 3D generico.
+        Computes head orientation (Roll, Pitch, Yaw) in degrees using solvePnP
+        with a generic 3D face model.
         """
         image_points = np.array([landmarks[idx][:2] for idx in self.HEAD_POSE_LANDMARKS], dtype=np.float64)
 
@@ -328,15 +320,15 @@ class FaceMeshDetector:
 
     def compute_gaze(self, landmarks: List[np.ndarray]) -> Tuple[float, float]:
         """
-        Calcola la direzione dello sguardo.
-        Restituisce (gaze_vert_avg, gaze_horiz_avg):
-        - Vert: 0.0 (alto) a 1.0 (basso)
-        - Horiz: 0.0 (sinistra) a 1.0 (destra)
+        Estimates gaze direction.
+        Returns (gaze_vert_avg, gaze_horiz_avg):
+        - Vert:  0.0 (looking up) to 1.0 (looking down)
+        - Horiz: 0.0 (looking left) to 1.0 (looking right)
         """
         if len(landmarks) <= self.LEFT_IRIS or len(landmarks) <= self.RIGHT_IRIS:
-            return 0.5, 0.5 # Default dritto se mancano iris
+            return 0.5, 0.5  # Default to center if iris landmarks are missing
 
-        # Calcolo per occhio sinistro
+        # Left eye gaze
         l_iris_y = landmarks[self.LEFT_IRIS][1]
         l_top_y = landmarks[self.LEFT_EYE_TOP_BOT[0]][1]
         l_bot_y = landmarks[self.LEFT_EYE_TOP_BOT[1]][1]
@@ -347,7 +339,7 @@ class FaceMeshDetector:
         l_right_x = landmarks[self.LEFT_EYE_LEFT_RIGHT[1]][0]
         l_gaze_h = (l_iris_x - l_left_x) / (l_right_x - l_left_x + 1e-6)
 
-        # Calcolo per occhio destro
+        # Right eye gaze
         r_iris_y = landmarks[self.RIGHT_IRIS][1]
         r_top_y = landmarks[self.RIGHT_EYE_TOP_BOT[0]][1]
         r_bot_y = landmarks[self.RIGHT_EYE_TOP_BOT[1]][1]
@@ -364,7 +356,7 @@ class FaceMeshDetector:
 
     def close(self) -> None:
         """
-        Rilascia le risorse allocate dall'istanza di MediaPipe Face Mesh.
+        Releases resources allocated by the MediaPipe Face Mesh instance.
         """
         if self.has_legacy_solutions and self.face_mesh is not None:
             self.face_mesh.close()

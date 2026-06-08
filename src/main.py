@@ -1,27 +1,25 @@
 # =============================================================================
-# main.py — Modulo A, B e C: Pipeline di Acquisizione, Estrazione e Allarmi
+# main.py — Modules A, B & C: Acquisition, Extraction and Alarm Pipeline
 # =============================================================================
-# Questo è il punto di ingresso principale dell'applicazione.
-# Responsabilità di questo modulo:
-#   1. Inizializzare la webcam tramite OpenCV (Modulo A).
-#   2. Pre-processare e ridimensionare i frame video (Modulo A).
-#   3. Istanziare il FaceMeshDetector ed estrarre i landmark (Modulo B).
-#   4. Calcolare EAR e MAR in tempo reale (Modulo B).
-#   5. Applicare la logica temporale sui frame consecutivi per abbattere i falsi
-#      positivi dovuti ai battiti di ciglia fisiologici (Modulo C).
-#   6. Riprodurre allarmi acustici non bloccanti e asincroni (Modulo C).
-#   7. Renderizzare un'interfaccia utente standard a schermo con metriche e
-#      allerta in formato testuale ad alto contrasto (Modulo C).
+# Application entry point.
+# Responsibilities:
+#   1. Open the webcam via OpenCV (Module A).
+#   2. Pre-process and resize video frames (Module A).
+#   3. Run FaceMeshDetector to extract landmarks (Module B).
+#   4. Compute EAR and MAR in real time (Module B).
+#   5. Apply consecutive-frame logic to reduce false positives (Module C).
+#   6. Trigger non-blocking async audio alarms (Module C).
+#   7. Render an on-screen UI with metrics and alerts (Module C).
 #
-# Utilizzo da riga di comando:
-#   python main.py                      → sessione completa (cambio label manuale)
-#   python main.py --label 0            → mini-sessione "normal"
-#   python main.py --label 1            → mini-sessione "drowsy"
-#   python main.py --label 2            → mini-sessione "distracted"
-#   python main.py --label 3            → mini-sessione "yawn"
-#   python main.py --label drowsy       → equivalente a --label 1
+# Command-line usage:
+#   python main.py               → full session (manual label switching)
+#   python main.py --label 0     → mini-session "normal"
+#   python main.py --label 1     → mini-session "drowsy"
+#   python main.py --label 2     → mini-session "distracted"
+#   python main.py --label 3     → mini-session "yawn"
+#   python main.py --label drowsy → same as --label 1
 #
-# Compatibilità: Garantita cross-platform su macOS e Windows.
+# Compatible with macOS and Windows.
 # =============================================================================
 
 import sys
@@ -34,65 +32,62 @@ import pandas as pd
 from collections import deque
 from pathlib import Path
 
-# Importiamo la configurazione centralizzata
+# Centralised project configuration
 import config
 
-# Importiamo le utility cross-platform (es. allarme acustico asincrono)
+# Cross-platform utilities (e.g. async audio alarm)
 from utils import play_alarm_sound
 
-# Importiamo il rilevatore facciale basato su MediaPipe
+# MediaPipe-based face detector
 from detector import FaceMeshDetector
 
-# Importiamo il logger del Modulo D per la raccolta dati di training
-# (Non lo usiamo più in main.py, l'abbiamo spostato in auto_collector.py)
+# Module D logger is used in auto_collector.py, not here.
 # from logger import SessionLogger, LABEL_MAP, LABEL_NAME_TO_ID
 
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
     """
-    Inizializza e configura la webcam tramite OpenCV.
+    Opens and configures the webcam via OpenCV.
 
-    Apre il dispositivo di acquisizione video all'indice specificato e imposta
-    la risoluzione e il frame rate desiderati. Verifica che l'apertura sia
-    avvenuta con successo prima di restituire l'oggetto.
+    Sets the desired resolution and frame rate, then verifies the device
+    opened successfully before returning the capture object.
 
     Args:
-        camera_index (int): Indice della webcam (0 = prima disponibile).
-        width (int): Larghezza desiderata del frame in pixel.
-        height (int): Altezza desiderata del frame in pixel.
-        fps (int): Frame per secondo target richiesti al dispositivo.
+        camera_index (int): Webcam index (0 = first available).
+        width (int): Desired frame width in pixels.
+        height (int): Desired frame height in pixels.
+        fps (int): Target frames per second.
 
     Returns:
-        cv2.VideoCapture: Oggetto VideoCapture aperto e configurato.
+        cv2.VideoCapture: Opened and configured VideoCapture object.
 
     Raises:
-        SystemExit: Termina il programma se la webcam non è accessibile.
+        SystemExit: Exits if the webcam cannot be opened.
     """
-    # Creiamo l'oggetto VideoCapture puntando all'indice della webcam.
     cap = cv2.VideoCapture(camera_index)
 
-    # Verifichiamo immediatamente che il dispositivo sia stato aperto.
+    # Exit early if the device could not be opened.
     if not cap.isOpened():
         print(
-            f"[ERRORE] Impossibile aprire la webcam all'indice {camera_index}.\n"
-            "Verificare che la webcam sia collegata e non usata da altre applicazioni."
+            f"[ERROR] Cannot open webcam at index {camera_index}.\n"
+            "Check that the camera is connected and not in use by another application."
         )
         sys.exit(1)
 
-    # Impostiamo le proprietà fisiche della webcam
+    # Request the desired resolution and FPS from the hardware.
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     cap.set(cv2.CAP_PROP_FPS, fps)
 
-    # Leggiamo i valori effettivi impostati dall'hardware
+    # Read back the values actually applied by the hardware.
     actual_width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
     actual_height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
     actual_fps = cap.get(cv2.CAP_PROP_FPS)
 
     print(
-        f"[INFO] Webcam inizializzata correttamente.\n"
-        f"       Risoluzione effettiva: {int(actual_width)}x{int(actual_height)} px\n"
-        f"       FPS effettivi:         {actual_fps:.1f}"
+        f"[INFO] Webcam ready.\n"
+        f"       Resolution: {int(actual_width)}x{int(actual_height)} px\n"
+        f"       FPS:        {actual_fps:.1f}"
     )
 
     return cap
@@ -100,30 +95,28 @@ def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> c
 
 def preprocess_frame(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
-    Pre-processa un singolo frame BGR proveniente da OpenCV.
+    Pre-processes a single BGR frame from OpenCV.
 
-    Esegue due operazioni fondamentali:
-      1. Ridimensionamento alla risoluzione target definita in config.py.
-      2. Conversione dello spazio colore da BGR (OpenCV) a RGB (MediaPipe).
+    Performs two operations:
+      1. Resize to the target resolution defined in config.py.
+      2. Convert colour space from BGR (OpenCV) to RGB (MediaPipe).
 
-    Restituisce ENTRAMBE le versioni: BGR per la visualizzazione con OpenCV
-    e RGB per l'inferenza con MediaPipe.
+    Returns both versions: BGR for OpenCV drawing and RGB for MediaPipe inference.
 
     Args:
-        frame (np.ndarray): Frame grezzo in formato BGR letto da VideoCapture,
-                            con shape (H, W, 3).
+        frame (np.ndarray): Raw BGR frame from VideoCapture, shape (H, W, 3).
 
     Returns:
-        tuple[np.ndarray, np.ndarray]: Una coppia (frame_bgr, frame_rgb).
+        tuple[np.ndarray, np.ndarray]: (frame_bgr, frame_rgb).
     """
-    # Ridimensioniamo il frame alla risoluzione configurata usando l'interpolazione AREA
+    # Resize to the configured resolution using AREA interpolation.
     frame_bgr = cv2.resize(
         frame,
         (config.FRAME_WIDTH, config.FRAME_HEIGHT),
         interpolation=cv2.INTER_AREA
     )
 
-    # Convertiamo da BGR (formato nativo OpenCV) a RGB (richiesto da MediaPipe)
+    # Convert from BGR (OpenCV default) to RGB (required by MediaPipe).
     frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
 
     return frame_bgr, frame_rgb
@@ -131,30 +124,24 @@ def preprocess_frame(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def release_resources(cap: cv2.VideoCapture, detector: FaceMeshDetector) -> None:
     """
-    Rilascia tutte le risorse hardware, MediaPipe e chiude le finestre OpenCV.
+    Releases the webcam, MediaPipe resources, and closes all OpenCV windows.
 
     Args:
-        cap (cv2.VideoCapture): L'oggetto VideoCapture da rilasciare.
-        detector (FaceMeshDetector): L'istanza del detector MediaPipe da chiudere.
+        cap (cv2.VideoCapture): VideoCapture object to release.
+        detector (FaceMeshDetector): MediaPipe detector instance to close.
     """
-    # Rilasciamo la webcam
     cap.release()
-
-    # Rilasciamo le risorse interne di MediaPipe
     detector.close()
-
-    # Chiudiamo tutte le finestre GUI aperte da OpenCV
     cv2.destroyAllWindows()
-
-    print("[INFO] Risorse rilasciate. Programma terminato con successo.")
+    print("[INFO] Resources released. Program exited successfully.")
 
 
 def parse_args() -> argparse.Namespace:
     """
-    Analizza gli argomenti da riga di comando per configurare l'esecuzione.
+    Parses command-line arguments for runtime configuration.
     """
     parser = argparse.ArgumentParser(
-        description="Driver Fatigue & Attention Monitoring System — Demo Live.",
+        description="Driver Fatigue & Attention Monitoring System — Live Demo.",
         formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
@@ -162,41 +149,41 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default="cv",
         choices=["cv", "ml"],
-        help="Modalità di esecuzione: 'cv' (soglie geometriche) o 'ml' (Random Forest su finestre temporali)."
+        help="Detection mode: 'cv' (geometric thresholds) or 'ml' (Random Forest on temporal windows)."
     )
     return parser.parse_args()
 
 
 def main() -> None:
     """
-    Loop principale del sistema di monitoraggio integrato.
+    Main monitoring loop.
 
-    Coordina la pipeline unificata dei moduli A, B e C:
-      1. Analizza gli argomenti da riga di comando (--mode cv o ml).
-      2. Inizializza la webcam (Modulo A) e il FaceMeshDetector (Modulo B).
-      3. Legge e preprocessa ciascun frame (Modulo A).
-      4. Rileva i landmark facciali ed calcola EAR e MAR (Modulo B).
-      5. Gestisce la logica (CV fissa o ML) ed attiva gli allarmi asincroni (Modulo C).
-      6. Renderizza l'interfaccia grafica standard con testi ad alto contrasto.
-      7. Gestisce l'uscita pulita con il tasto 'q'.
+    Coordinates the unified pipeline of Modules A, B and C:
+      1. Parse command-line arguments (--mode cv or ml).
+      2. Initialise the webcam (Module A) and FaceMeshDetector (Module B).
+      3. Read and pre-process each frame (Module A).
+      4. Detect facial landmarks and compute EAR and MAR (Module B).
+      5. Apply CV or ML logic and trigger async alarms (Module C).
+      6. Render the on-screen UI with high-contrast text.
+      7. Handle clean exit on 'q' key press.
     """
-    # --- PARSING ARGOMENTI DA RIGA DI COMANDO ---
+    # Parse command-line arguments.
     args = parse_args()
 
-    print(f"[INFO] Avvio del Driver Fatigue & Attention Monitoring System in modalità: {args.mode.upper()}")
+    print(f"[INFO] Starting Driver Fatigue & Attention Monitoring System — mode: {args.mode.upper()}")
 
-    # --- CARICAMENTO MODELLO ML (SE RICHIESTO) ---
+    # --- LOAD ML MODEL (if requested) ---
     rf_model = None
     if args.mode == "ml":
         model_path = Path(__file__).parent.parent / "models" / "rf_model.pkl"
         if not model_path.exists():
-            print(f"[ERRORE] Modello ML non trovato in {model_path}. Eseguire prima src/train_model.py.")
+            print(f"[ERROR] ML model not found at {model_path}. Run src/train_model.py first.")
             sys.exit(1)
         with open(model_path, "rb") as f:
             rf_model = pickle.load(f)
-        print("[INFO] Modello Random Forest caricato con successo per l'inferenza real-time.")
+        print("[INFO] Random Forest model loaded for real-time inference.")
 
-    # --- INIZIALIZZAZIONE COMPONENTI (Moduli A e B) ---
+    # --- INITIALISE COMPONENTS (Modules A and B) ---
     cap = initialize_camera(
         camera_index=config.CAMERA_INDEX,
         width=config.FRAME_WIDTH,
@@ -204,7 +191,7 @@ def main() -> None:
         fps=config.FRAME_RATE_TARGET
     )
 
-    # Istanziamo il nostro detector facciale con MediaPipe
+    # Instantiate the MediaPipe face detector.
     detector = FaceMeshDetector(
         static_image_mode=False,
         max_num_faces=1,
@@ -213,73 +200,73 @@ def main() -> None:
         min_tracking_confidence=0.5
     )
 
-    # --- INIZIALIZZAZIONE CONTATORI E STATI (Modulo C) ---
+    # --- INITIALISE COUNTERS AND STATES (Module C) ---
 
-    # Contatori interni per tracciare i frame CONSECUTIVI in cui le metriche superano le soglie.
-    # Fondamentale per la logica anti-falso-positivo richiesta dal professore.
+    # Consecutive-frame counters — core of the false-positive reduction logic.
     ear_consec_counter = 0
     mar_consec_counter = 0
     distraction_consec_counter = 0
 
-    # Buffer temporale per la modalità ML
+    # Temporal buffer for ML mode.
     window_size = 15
     temporal_buffer = deque(maxlen=window_size)
     ml_confidence_str = ""
 
-    # Stato attivo dell'allarme per Fatica (Occhi Chiusi), Sbadiglio e Distrazione
+    # Active alarm states for fatigue, yawn and distraction.
     fatigue_alarm_active = False
     yawn_alarm_active = False
     distraction_alarm_active = False
 
-    # Variabili per il calcolo del FPS effettivo a schermo
+    # Variables for computing and displaying real FPS.
     prev_time = 0
     fps_display = 0.0
 
-    print("[INFO] Sistema pronto. Inquadra il volto nella webcam.")
-    print("[INFO] Premi il tasto 'q' sulla finestra video per uscire.")
+    print("[INFO] System ready. Point the webcam at your face.")
+    print("[INFO] Press 'q' on the video window to quit.")
 
     try:
         while True:
-            # Acquisizione del frame dalla webcam
+            # Read one frame from the webcam.
             ret, frame = cap.read()
             if not ret:
-                print("[ERRORE] Impossibile leggere il frame dalla webcam. Interruzione loop.")
+                print("[ERROR] Cannot read frame from webcam. Stopping loop.")
                 break
 
-            # --- PRE-PROCESSING (Modulo A) ---
-            # frame_bgr -> usato per disegni OpenCV e rendering GUI
-            # frame_rgb -> passato a MediaPipe per tracciare il volto
+            # --- PRE-PROCESSING (Module A) ---
+            # frame_bgr → used for OpenCV drawing and GUI rendering
+            # frame_rgb → passed to MediaPipe for face tracking
             frame_bgr, frame_rgb = preprocess_frame(frame)
 
-            # --- ESTRAZIONE FEATURE (Modulo B) ---
-            # Estraiamo l'elenco dei punti 3D scalati in pixel reali
+            # --- FEATURE EXTRACTION (Module B) ---
+            # Returns a list of 3D landmarks scaled to pixel coordinates.
             landmarks = detector.get_landmarks(
                 frame_rgb=frame_rgb,
                 width=config.FRAME_WIDTH,
                 height=config.FRAME_HEIGHT
             )
 
-            # --- ANALISI E LOGICA DI ALLARME (Modulo C) ---
+            # --- ANALYSIS AND ALARM LOGIC (Module C) ---
             face_detected = landmarks is not None
 
             if face_detected:
-                # 1. Calcoliamo EAR dell'occhio sinistro, destro e la media dei due
+                # 1. EAR for both eyes and their average.
                 ear_left, ear_right, ear_mean = detector.calculate_ear(landmarks)
 
-                # 2. Calcoliamo MAR per valutare l'apertura delle labbra
+                # 2. MAR for mouth openness.
                 mar_val = detector.calculate_mar(landmarks)
 
-                # 3. Calcoliamo posa della testa e direzione dello sguardo
+                # 3. Head pose and gaze direction.
                 roll, pitch, yaw = detector.compute_head_pose(landmarks, config.FRAME_WIDTH, config.FRAME_HEIGHT)
                 gaze_vert_avg, gaze_horiz_avg = detector.compute_gaze(landmarks)
 
-                # Calcolo distrazione base usato sia da UI che da CV mode
+                # Distraction flag used by both UI and CV mode.
                 is_head_distracted = (
                     abs(yaw) > config.YAW_THRESHOLD or
                     abs(roll) > config.ROLL_THRESHOLD or
                     pitch < config.PITCH_THRESHOLD
                 )
 
+                # Gaze compensation: driver is turned but eyes correct back to road.
                 is_compensating = False
                 if yaw > config.YAW_THRESHOLD and gaze_horiz_avg < 0.25:
                     is_compensating = True
@@ -290,7 +277,7 @@ def main() -> None:
 
                 is_distracted = (is_head_distracted and not is_compensating) or (gaze_vert_avg > config.GAZE_DOWN_THRESHOLD)
 
-                # --- AGGIORNAMENTO CONTATORI (Visivo per tutti, Logico solo per CV) ---
+                # --- UPDATE COUNTERS (visual for all modes, logical for CV) ---
                 if ear_mean < config.EAR_THRESHOLD:
                     ear_consec_counter += 1
                 else:
@@ -307,10 +294,10 @@ def main() -> None:
                     distraction_consec_counter = max(0, distraction_consec_counter - 2)
 
 
-                # --- LOGICA DEGLI ALLARMI ---
+                # --- ALARM LOGIC ---
                 if args.mode == "cv":
                     # =========================================================================
-                    # APPROCCIO GEOMETRICO CON FINESTRA TEMPORALE (Soglie fisse)
+                    # GEOMETRIC APPROACH WITH TEMPORAL WINDOW (fixed thresholds)
                     # =========================================================================
                     
                     if ear_consec_counter >= config.EAR_CONSEC_FRAMES:
@@ -333,7 +320,7 @@ def main() -> None:
 
                 else:
                     # =========================================================================
-                    # APPROCCIO MACHINE LEARNING (Random Forest su Buffer Temporale)
+                    # MACHINE LEARNING APPROACH (Random Forest on temporal buffer)
                     # =========================================================================
                     current_features = {
                         'ear_mean': ear_mean,
@@ -346,7 +333,7 @@ def main() -> None:
                     }
                     temporal_buffer.append(current_features)
                     
-                    # Resettiamo sempre gli allarmi all'inizio del frame in ML mode
+                    # Reset alarms at the start of each frame in ML mode.
                     fatigue_alarm_active = False
                     yawn_alarm_active = False
                     distraction_alarm_active = False
@@ -371,10 +358,9 @@ def main() -> None:
                             yawn_alarm_active = True
                             play_alarm_sound(frequency=1600, duration_ms=300)
 
-                # --- DISEGNO LANDMARK SUL VOLTO PER FEEDBACK VISIVO ---
-                # Per mostrare all'utente che il Face Mesh sta tracciando correttamente,
-                # disegniamo cerchietti colorati sui punti chiave usati nei calcoli.
-                # Occhi (Verde/Rosso):
+                # --- DRAW LANDMARKS FOR VISUAL FEEDBACK ---
+                # Coloured dots on key points confirm that Face Mesh is tracking correctly.
+                # Eyes (green = normal, red = fatigue alarm):
                 eye_color = (0, 0, 255) if fatigue_alarm_active else (0, 255, 0)
                 for idx in FaceMeshDetector.LEFT_EYE_INDICES:
                     pt = landmarks[idx]
@@ -383,21 +369,20 @@ def main() -> None:
                     pt = landmarks[idx]
                     cv2.circle(frame_bgr, (int(pt[0]), int(pt[1])), 2, eye_color, -1)
 
-                # Bocca (Verde/Arancione):
+                # Mouth (green = normal, orange = yawn alarm):
                 mouth_color = (0, 140, 255) if yawn_alarm_active else (0, 255, 0)
-                # Disegniamo i punti orizzontali esterni
+                # Outer horizontal points
                 for idx in FaceMeshDetector.MOUTH_HORIZ:
                     pt = landmarks[idx]
                     cv2.circle(frame_bgr, (int(pt[0]), int(pt[1])), 2, mouth_color, -1)
-                # Disegniamo i punti verticali interni
+                # Inner vertical points
                 for p_top, p_bot in FaceMeshDetector.MOUTH_VERT_INDICES:
                     pt_t = landmarks[p_top]
                     pt_b = landmarks[p_bot]
                     cv2.circle(frame_bgr, (int(pt_t[0]), int(pt_t[1])), 2, mouth_color, -1)
                     cv2.circle(frame_bgr, (int(pt_b[0]), int(pt_b[1])), 2, mouth_color, -1)
             else:
-                # Se il volto non viene rilevato, azzeriamo i contatori consecutivi
-                # e mettiamo in allerta il sistema di puntamento
+                # No face detected — reset all consecutive counters and alarms.
                 ear_consec_counter = 0
                 mar_consec_counter = 0
                 distraction_consec_counter = 0
@@ -409,58 +394,58 @@ def main() -> None:
                 yawn_alarm_active = False
                 distraction_alarm_active = False
 
-            # --- RENDERING INTERFACCIA UTENTE STANDARD (TESTUALE AD ALTO CONTRASTO) ---
+            # --- UI RENDERING ---
 
-            # 1. Indicatore dello Stato Generale (in alto a sinistra)
+            # Status line (top left)
             mode_prefix = "[ML] " if args.mode == "ml" else "[CV] "
             if not face_detected:
-                cv2.putText(frame_bgr, mode_prefix + "STATO: VOLTO NON RILEVATO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATUS: NO FACE DETECTED", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2, cv2.LINE_AA)
             elif fatigue_alarm_active:
-                cv2.putText(frame_bgr, mode_prefix + "STATO: ALLERTA FATICA / COLPO DI SONNO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATUS: FATIGUE ALERT / MICROSLEEP!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
             elif distraction_alarm_active:
-                cv2.putText(frame_bgr, mode_prefix + "STATO: DISTRAZIONE (SGUARDO/TESTA)!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATUS: DISTRACTION (GAZE/HEAD)!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2, cv2.LINE_AA)
             elif yawn_alarm_active:
-                cv2.putText(frame_bgr, mode_prefix + "STATO: ALLERTA SBADIGLIO!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATUS: YAWN ALERT!", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 140, 255), 2, cv2.LINE_AA)
             else:
-                cv2.putText(frame_bgr, mode_prefix + "STATO: CONDUCENTE ATTENTO", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, mode_prefix + "STATUS: DRIVER ATTENTIVE", (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2, cv2.LINE_AA)
 
-            # Disegna la confidenza se siamo in ML mode e il volto è rilevato
+            # ML confidence string (shown only in ml mode when a face is present)
             if args.mode == "ml" and face_detected:
                 cv2.putText(frame_bgr, ml_confidence_str, (15, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 100, 255), 2, cv2.LINE_AA)
 
-            # 2. Informazioni ed Indici (sul lato sinistro)
+            # Metrics panel (left side)
             if face_detected:
-                # Spostiamo tutto in basso per far spazio alla stringa di confidenza
+                # Push panel down to make room for the confidence string in ML mode.
                 y_offset = 30 if args.mode == "ml" else 0
                 
-                # EAR Corrente
+                # EAR
                 ear_color = (0, 0, 255) if ear_mean < config.EAR_THRESHOLD else (0, 255, 0)
-                cv2.putText(frame_bgr, f"EAR (Apertura Occhi): {ear_mean:.3f} / Soglia: {config.EAR_THRESHOLD}", (15, 75 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, ear_color, 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"EAR (Eye Openness): {ear_mean:.3f} / Threshold: {config.EAR_THRESHOLD}", (15, 75 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, ear_color, 2, cv2.LINE_AA)
 
-                # MAR Corrente
+                # MAR
                 mar_color = (0, 140, 255) if mar_val > config.MAR_THRESHOLD else (0, 255, 0)
-                cv2.putText(frame_bgr, f"MAR (Apertura Bocca): {mar_val:.3f} / Soglia: {config.MAR_THRESHOLD}", (15, 105 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, mar_color, 2, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"MAR (Mouth Openness): {mar_val:.3f} / Threshold: {config.MAR_THRESHOLD}", (15, 105 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.55, mar_color, 2, cv2.LINE_AA)
 
-                # Pose e Gaze
+                # Head pose and gaze
                 pose_color = (0, 0, 255) if is_head_distracted else (255, 255, 0)
                 gaze_color = (0, 0, 255) if gaze_vert_avg > config.GAZE_DOWN_THRESHOLD else (255, 255, 0)
                 cv2.putText(frame_bgr, f"Pitch: {pitch:.1f} | Yaw: {yaw:.1f}", (15, 135 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, pose_color, 1, cv2.LINE_AA)
                 cv2.putText(frame_bgr, f"Gaze Vert: {gaze_vert_avg:.3f} | Horiz: {gaze_horiz_avg:.3f}", (15, 160 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, gaze_color, 1, cv2.LINE_AA)
 
                 if is_compensating:
-                    cv2.putText(frame_bgr, "[SGUARDO COMPENSATO]", (15, 185 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
+                    cv2.putText(frame_bgr, "[GAZE COMPENSATED]", (15, 185 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
 
-                # Contatori consecutivi
-                cv2.putText(frame_bgr, f"Frame Occhi Chiusi: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 210 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Frame Sbadigliando: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 235 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-                cv2.putText(frame_bgr, f"Frame Distratto: {distraction_consec_counter} / {config.DISTRACTION_CONSEC_FRAMES}", (15, 260 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                # Consecutive frame counters
+                cv2.putText(frame_bgr, f"Eyes Closed Frames: {ear_consec_counter} / {config.EAR_CONSEC_FRAMES}", (15, 210 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Yawning Frames: {mar_consec_counter} / {config.MAR_CONSEC_FRAMES}", (15, 235 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.putText(frame_bgr, f"Distracted Frames: {distraction_consec_counter} / {config.DISTRACTION_CONSEC_FRAMES}", (15, 260 + y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
-            # --- CALCOLO E TRACCIAMENTO DEI FPS REALI ---
+            # --- REAL FPS DISPLAY ---
             curr_time = time.time()
             fps_display = 1.0 / (curr_time - prev_time + 1e-6)
             prev_time = curr_time
 
-            # Visualizziamo i FPS effettivi in basso a sinistra in piccolo
+            # Show actual FPS in the bottom-left corner.
             cv2.putText(
                 frame_bgr,
                 f"FPS: {fps_display:.1f}",
@@ -469,24 +454,23 @@ def main() -> None:
                 0.4, (150, 150, 150), 1, cv2.LINE_AA
             )
 
-            # Visualizzazione del frame in una finestra grafica standard
+            # Display the frame.
             cv2.imshow("Driver Fatigue & Attention Monitoring - AI LAB", frame_bgr)
 
-            # --- GESTIONE TASTIERA ---
-            # cv2.waitKey(1) restituisce il codice ASCII del tasto premuto.
-            # Mascheriamo con 0xFF per compatibilità con sistemi a 64-bit.
+            # --- KEYBOARD HANDLING ---
+            # waitKey(1) returns the ASCII code of the pressed key.
+            # Mask with 0xFF for 64-bit system compatibility.
             key = cv2.waitKey(1) & 0xFF
 
-            # Tasto 'q': uscita pulita dal loop
+            # 'q' — clean exit
             if key == ord('q'):
-                print("[INFO] Tasto 'q' premuto. Chiusura pipeline...")
+                print("[INFO] 'q' pressed. Closing pipeline...")
                 break
 
     except KeyboardInterrupt:
-        print("[INFO] Interruzione da tastiera rilevata (Ctrl+C).")
+        print("[INFO] Keyboard interrupt detected (Ctrl+C).")
 
     finally:
-        # --- RILASCIO RISORSE ---
         release_resources(cap, detector)
 
 

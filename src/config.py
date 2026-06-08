@@ -1,104 +1,96 @@
 # =============================================================================
-# config.py — Configurazione Centralizzata del Progetto
+# config.py — Centralised Project Configuration
 # =============================================================================
-# Questo file raccoglie tutte le costanti e i parametri configurabili del
-# sistema di monitoraggio. Centralizzare la configurazione è una best practice:
-# permette di modificare soglie e parametri in un unico posto senza dover
-# toccare la logica nei moduli. È il primo file da leggere per capire il
-# comportamento del sistema.
+# All tunable constants and parameters live here.
+# Keeping configuration in one place means thresholds can be adjusted
+# without touching any other module's logic.
+# Start here to understand how the system behaves.
 # =============================================================================
 
-# --- MODULO A: Parametri di Acquisizione Video ---
+# --- MODULE A: Video Acquisition Parameters ---
 
-# Indice della webcam da utilizzare. 0 = prima webcam disponibile nel sistema.
-# Su alcune macchine con più videocamere potrebbe essere necessario usare 1 o 2.
+# Webcam index. 0 = first available camera.
+# On machines with multiple cameras you may need 1 or 2.
 CAMERA_INDEX: int = 0
 
-# Larghezza del frame video in pixel. Valore di compromesso tra qualità e
-# performance: 640px è sufficiente per il Face Mesh di MediaPipe e mantiene
-# l'elaborazione fluida (>25 FPS) anche su hardware non dedicato.
+# Frame width in pixels. 640 px gives enough detail for MediaPipe Face Mesh
+# while keeping processing smooth (>25 FPS) on non-dedicated hardware.
 FRAME_WIDTH: int = 640
 
-# Altezza del frame video in pixel. Il rapporto 640x480 corrisponde al
-# formato VGA (4:3), standard supportato da quasi tutte le webcam integrate.
+# Frame height in pixels. 640×480 is VGA (4:3), supported by nearly all
+# built-in webcams.
 FRAME_HEIGHT: int = 480
 
-# FPS target richiesti alla webcam. OpenCV tenterà di impostare questo valore,
-# ma il FPS effettivo dipende dall'hardware. Usato anche come riferimento
-# per calibrare le finestre temporali del Modulo C.
+# Target FPS requested from the webcam. OpenCV will try to honour this value,
+# but the actual FPS depends on hardware. Also used as a reference when
+# calibrating the temporal windows in Module C.
 FRAME_RATE_TARGET: int = 30
 
 
-# --- MODULO B: Soglie Geometriche per il Rilevamento ---
+# --- MODULE B: Geometric Detection Thresholds ---
 
-# Path al file del modello FaceLandmarker di MediaPipe Tasks API (≥ 0.10.x).
-# Il file .task viene scaricato una volta nella cartella models/ con:
-#   curl -L -o models/face_landmarker.task \
-#     https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
-# Usiamo pathlib.Path per garantire la compatibilità macOS/Windows.
+# .task model file — download instructions in README.md
 from pathlib import Path
 MODEL_PATH: Path = Path(__file__).parent.parent / "models" / "face_landmarker.task"
 
-# Soglia dell'Eye Aspect Ratio (EAR). Se il valore EAR scende sotto questa
-# soglia, l'occhio è considerato "chiuso". Il valore 0.25 è un riferimento
-# dalla letteratura scientifica (Soukupová & Čech, 2016). Da calibrare
-# sperimentalmente durante i test (vedi Modulo D).
+# Eye Aspect Ratio (EAR) threshold. Below this value the eye is considered
+# "closed". 0.25 is the reference from the literature (Soukupová & Čech, 2016);
+# fine-tune it experimentally using Module D data.
 EAR_THRESHOLD: float = 0.25
 
-# Soglia del Mouth Aspect Ratio (MAR). Se il valore MAR supera questa soglia,
-# la bocca è considerata "aperta" (possibile sbadiglio). Valore empirico.
+# Mouth Aspect Ratio (MAR) threshold. Above this value the mouth is considered
+# "open" (possible yawn). Empirically determined.
 MAR_THRESHOLD: float = 0.65
 
-# --- MODULO B: Soglie Head Pose Estimation ---
-# L'orientazione della testa è descritta da tre angoli di Eulero (in gradi)
-# calcolati tramite cv2.solvePnP con 6 landmark facciali e un modello 3D canonico.
+# --- MODULE B: Head Pose Estimation Thresholds ---
+# Head orientation is described by three Euler angles (degrees) computed via
+# cv2.solvePnP using 6 facial landmarks and a canonical 3D model.
 
-# Soglia ROLL: inclinazione laterale della testa (asse Z).
-# Aumentata a 30.0 per tollerare posture di guida asimmetriche/storte.
+# ROLL threshold: lateral head tilt (Z-axis).
+# Set to 30.0° to tolerate asymmetric driving postures.
 ROLL_THRESHOLD: float = 30.0
 
-# Soglia PITCH: inclinazione verticale (asse X). Valori negativi = testa abbassata.
-# Aumentata la tolleranza a -20.0° (prima era -12.0°) per permettere piccoli sguardi al tachimetro.
+# PITCH threshold: vertical head tilt (X-axis). Negative = head down.
+# Raised to -20.0° (was -12.0°) to allow brief glances at the dashboard.
 PITCH_THRESHOLD: float = -20.0
 
-# Soglia YAW: rotazione orizzontale (asse Y). Valori assoluti = distrazione laterale.
-# Aumentata a 35.0° (prima era 25.0°) per permettere controlli agli specchietti più ampi.
+# YAW threshold: horizontal head rotation (Y-axis). Absolute value = lateral distraction.
+# Raised to 35.0° (was 25.0°) to allow wider mirror checks.
 YAW_THRESHOLD: float = 35.0
 
-# --- MODULO B: Soglie Gaze Direction (Direzione dello Sguardo) ---
-# Il gaze ratio verticale misura la posizione relativa dell'iride rispetto
-# al bordo superiore e inferiore della palpebra: 0.0 = sguardo verso l'alto,
-# 0.5 = sguardo dritto (neutro), 1.0 = sguardo verso il basso.
+# --- MODULE B: Gaze Direction Thresholds ---
+# The vertical gaze ratio measures the iris position relative to the upper and
+# lower eyelid edges: 0.0 = looking up, 0.5 = straight ahead (neutral),
+# 1.0 = looking down.
 
-# Soglia verticale: se gaze_vert_avg > soglia → sguardo diretto verso il basso.
-# Correlato con la lettura del telefono sul grembo o sul cruscotto.
+# Vertical threshold: gaze_vert_avg above this → looking down.
+# Correlates with reading a phone on the lap or looking at the dashboard.
 GAZE_DOWN_THRESHOLD: float = 0.68
 
 
-# --- MODULO C: Parametri della Finestra Temporale ---
+# --- MODULE C: Temporal Window Parameters ---
 
-# Numero di frame consecutivi da mantenere nel buffer temporale (deque).
-# Con 30 FPS, un buffer di 15 frame copre ~0.5 secondi.
-# Un battito di ciglia fisiologico dura ~150-400ms (<= 12 frame a 30 FPS):
-# se l'EAR resta basso per PIÙ di EAR_CONSEC_FRAMES frame, è un colpo di sonno.
+# Consecutive frames kept in the temporal buffer (deque).
+# At 30 FPS, 15 frames cover ~0.5 s.
+# A natural blink lasts ~150–400 ms (≤ 12 frames at 30 FPS):
+# if EAR stays low for MORE than EAR_CONSEC_FRAMES frames, it is a microsleep.
 EAR_CONSEC_FRAMES: int = 15
 
-# Numero di frame consecutivi con MAR alto per confermare uno sbadiglio.
-# Uno sbadiglio dura tipicamente 2-6 secondi: usiamo una soglia conservativa.
+# Consecutive frames with a high MAR needed to confirm a yawn.
+# A yawn typically lasts 2–6 s; this is a conservative threshold.
 MAR_CONSEC_FRAMES: int = 20
 
-# Numero di frame consecutivi in cui testa e/o sguardo indicano distrazione.
-# Impostato alto (es. 45 frame = 1.5s a 30 FPS) per tollerare brevi occhiate 
-# agli specchietti o al tachimetro senza generare falsi positivi.
+# Consecutive frames where head and/or gaze indicate distraction.
+# Set high (45 frames = 1.5 s at 30 FPS) to tolerate brief mirror or
+# dashboard glances without triggering false positives.
 DISTRACTION_CONSEC_FRAMES: int = 45
 
 
-# --- MODULO D: Logging e Output ---
+# --- MODULE D: Logging and Output ---
 
-# Nome della sottocartella dove verranno salvati i file CSV con i dati
-# registrati durante le sessioni di test. Il percorso assoluto viene
-# costruito dinamicamente in utils.py usando pathlib.Path.
+# Subfolder where CSV files recorded during test sessions are saved.
+# The absolute path is built dynamically in logger.py using pathlib.Path.
 DATA_OUTPUT_DIR: str = "data"
 
-# Nome del file CSV di output principale per la sessione corrente.
+# Default CSV output file name for the current session.
 CSV_FILENAME: str = "session_log.csv"
