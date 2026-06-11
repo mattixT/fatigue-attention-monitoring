@@ -78,6 +78,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--normal-duration", type=float, default=5.0, help="Duration (s) of 'normal' segments between events")
     parser.add_argument("--shuffle", action="store_true", help="Shuffle the order of labels for each repetition")
     parser.add_argument("--skip-missing", action="store_true", help="Skip (do not log) frames where the face is not detected")
+    parser.add_argument("--min-frames-per-event", type=int, default=12, help="Minimum number of frames with face detected to collect for each event")
+    parser.add_argument("--max-extension-multiplier", type=float, default=2.0, help="Maximum multiplier of the event duration when extending to collect enough frames")
     return parser.parse_args()
 
 def initialize_camera(camera_index: int, width: int, height: int, fps: int) -> cv2.VideoCapture:
