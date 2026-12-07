@@ -24,4 +24,3 @@ curl -L -o models/face_landmarker.task \
 - `plots/`: Experimental results and evaluation metrics.
 
 
-- Matteo Lanzillo
